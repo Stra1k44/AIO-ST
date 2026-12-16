@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build
+        run: dotnet build AIO-ST.sln -c Release
+      - name: Test
+        run: dotnet test tests/AIO.St.Tests -c Release --no-build
+      - name: Publish (App)
+        run: dotnet publish src/AIO.St.App -c Release -r win-x64 --self-contained false -o publish
+      - name: Smoke CLI
+        run: dotnet run --project src/AIO.St.Cli -c Release --no-build -- info

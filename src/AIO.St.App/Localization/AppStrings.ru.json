@@ -1,0 +1,10 @@
+{
+  "app_title": "AIO-ST",
+  "app_subtitle": "All-in-One Stress Test",
+  "nav_dashboard": "Обзор",
+  "nav_stress": "Стресс-тест",
+  "nav_benchmark": "Бенчмарк",
+  "nav_monitoring": "Мониторинг",
+  "nav_report": "Отчёт",
+  "nav_settings": "Настройки"
+}

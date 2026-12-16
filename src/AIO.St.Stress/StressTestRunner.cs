@@ -1,0 +1,304 @@
+using System.Diagnostics;
+using AIO.St.Core.Models;
+using AIO.St.Core.Services;
+using AIO.St.Stress.Engines;
+using AIO.St.Stress.Models;
+using AIO.St.Stress.Support;
+
+namespace AIO.St.Stress;
+
+public sealed class StressTestRunner
+{
+    private const int SampleIntervalMs = 200;
+
+    private readonly ISensorService? _sensors;
+
+    public StressTestRunner(ISensorService sensors)
+    {
+        _sensors = sensors;
+    }
+
+    public static IReadOnlyList<StressKind> SupportedKinds { get; } = new[]
+    {
+        StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
+        StressKind.Disk, StressKind.Power, StressKind.Network
+    };
+
+    public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
+    {
+        StressConfig cfg;
+        try { cfg = config ?? new StressConfig(); } catch { cfg = new StressConfig(); }
+
+        IStressEngine engine;
+        try { engine = CreateEngine(cfg.Kind); }
+        catch (Exception ex) { return ErrorResult(cfg.Kind, "Engine init error: " + ex.Message); }
+
+        var samples = new List<StressSample>();
+        var sw = Stopwatch.StartNew();
+        double latestThroughput = 0;
+        var sink = new ActionProgress<StressSample>(s =>
+        {
+            if (s != null) Volatile.Write(ref latestThroughput, s.ThroughputMbps);
+        });
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bool stoppedByTemp = false;
+
+        Task<StressResult> engineTask;
+        try
+        {
+            engineTask = Task.Run(() =>
+            {
+                try
+                {
+                    return engine.Run(cfg, sink, linked.Token) ?? ErrorResult(cfg.Kind, "Engine returned null");
+                }
+                catch (Exception ex)
+                {
+                    return ErrorResult(cfg.Kind, "Engine error: " + ex.Message);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            return ErrorResult(cfg.Kind, "Engine start error: " + ex.Message);
+        }
+
+        try
+        {
+            while (!engineTask.IsCompleted && !linked.IsCancellationRequested)
+            {
+                try
+                {
+                    var v = ReadSensors(_sensors);
+                    if (v.CpuLoad <= 0 && cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power)
+                        v.CpuLoad = 100.0; // CPU-bound engine: sensors unavailable -> engine drives all cores
+                    double thr = Volatile.Read(ref latestThroughput);
+                    var sample = new StressSample
+                    {
+                        Seconds = sw.Elapsed.TotalSeconds,
+                        CpuLoadPct = v.CpuLoad,
+                        CpuTempC = v.CpuTemp,
+                        CpuClockMhz = v.CpuClock,
+                        CpuPowerW = v.CpuPower,
+                        GpuLoadPct = v.GpuLoad,
+                        GpuTempC = v.GpuTemp,
+                        RamUsedPct = v.RamPct,
+                        ThroughputMbps = thr
+                    };
+                    samples.Add(sample);
+                    try { progress?.Report(sample); } catch { }
+
+                    if (cfg.MaxTemperatureC > 0)
+                    {
+                        double monitored = cfg.Kind == StressKind.Gpu
+                            ? Math.Max(v.GpuTemp, v.CpuTemp)
+                            : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
+                        if (monitored > cfg.MaxTemperatureC)
+                        {
+                            stoppedByTemp = true;
+                            try { linked.Cancel(); } catch { }
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                if (ct.IsCancellationRequested)
+                {
+                    try { linked.Cancel(); } catch { }
+                    break;
+                }
+
+                try { await Task.Delay(SampleIntervalMs, linked.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+        catch { }
+
+        if (ct.IsCancellationRequested)
+        {
+            try { linked.Cancel(); } catch { }
+        }
+
+        StressResult engineResult;
+        try
+        {
+            engineResult = await engineTask.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            engineResult = ErrorResult(cfg.Kind, "Engine did not stop in time");
+        }
+        catch (Exception ex)
+        {
+            engineResult = ErrorResult(cfg.Kind, "Engine error: " + ex.Message);
+        }
+        if (engineResult == null) engineResult = ErrorResult(cfg.Kind, "Engine returned null");
+
+        // Unsupported / empty-engine passthrough (e.g. GPU: "GPU test not supported ...").
+        if (cfg.Kind == StressKind.Gpu && engineResult.Samples.Count == 0 && engineResult.Errors == 0
+            && !string.IsNullOrEmpty(engineResult.Summary))
+        {
+            return engineResult;
+        }
+
+        if (samples.Count == 0 && engineResult.Samples.Count > 0)
+            samples.AddRange(engineResult.Samples);
+
+        double throughputAvg = engineResult.ThroughputAvg;
+        if (throughputAvg <= 0)
+        {
+            double sum = 0; int n = 0;
+            foreach (var s in samples)
+            {
+                if (s != null && s.ThroughputMbps > 0) { sum += s.ThroughputMbps; n++; }
+            }
+            throughputAvg = n > 0 ? sum / n : 0;
+        }
+
+        int errors = engineResult.Errors;
+        bool stopped = stoppedByTemp || engineResult.StoppedByTemperature;
+
+        TimeSpan duration = sw.Elapsed;
+        if (duration <= TimeSpan.Zero) duration = engineResult.Duration;
+
+        string? summaryOverride = null;
+        if (cfg.Kind == StressKind.Network && !string.IsNullOrEmpty(engineResult.Summary) && !stopped)
+            summaryOverride = engineResult.Summary;
+        else if (samples.Count == 0 && !string.IsNullOrWhiteSpace(engineResult.Summary) && errors > 0)
+            summaryOverride = engineResult.Summary;
+
+        try
+        {
+            return ResultBuilder.Build(cfg.Kind, duration, errors, samples, stopped, throughputAvg,
+                engineResult.ThroughputUnit ?? "", summaryOverride);
+        }
+        catch (Exception ex)
+        {
+            return ErrorResult(cfg.Kind, "Aggregation error: " + ex.Message);
+        }
+    }
+
+    private static IStressEngine CreateEngine(StressKind kind) => kind switch
+    {
+        StressKind.Cpu => new CpuStressEngine(),
+        StressKind.CpuRam => new CpuRamStressEngine(),
+        StressKind.Memory => new MemoryStressEngine(),
+        StressKind.Gpu => new GpuStressEngine(),
+        StressKind.Disk => new DiskStressEngine(),
+        StressKind.Power => new PowerStressEngine(),
+        StressKind.Network => new NetworkStressEngine(),
+        _ => new CpuStressEngine()
+    };
+
+    private static StressResult ErrorResult(StressKind kind, string message) => new()
+    {
+        Kind = kind,
+        Duration = TimeSpan.Zero,
+        Errors = 1,
+        ThroughputUnit = "",
+        Samples = new List<StressSample>(),
+        Summary = message
+    };
+
+    private sealed class SensorValues
+    {
+        public double CpuLoad, CpuTemp, CpuClock, CpuPower;
+        public double GpuLoad, GpuTemp, RamPct;
+    }
+
+    private static SensorValues ReadSensors(ISensorService? sensors)
+    {
+        var v = new SensorValues();
+
+        if (sensors == null)
+        {
+            v.RamPct = MemoryStatus.UsedPct();
+            return v;
+        }
+
+        IReadOnlyList<SensorItem> items;
+        try { sensors.Update(); } catch { }
+        try { items = sensors.GetAll(); }
+        catch { items = Array.Empty<SensorItem>(); }
+
+        double cpuLoad = 0, cpuLoadFallback = 0, cpuTemp = 0;
+        double cpuClock = 0, cpuClockFallback = 0, cpuPower = 0, cpuPowerFallback = 0;
+        double gpuLoad = 0, gpuTemp = 0, ramLoad = 0;
+
+        if (items != null)
+        {
+            foreach (var s in items)
+            {
+                if (s == null) continue;
+                string hw = s.Hardware ?? "";
+                string name = s.Name ?? "";
+
+                bool isGpu = hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
+                bool isCpu = hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
+                             || (hw.Contains("Core", StringComparison.OrdinalIgnoreCase) && !isGpu
+                                 && !hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase));
+                bool isMem = hw.Contains("Memory", StringComparison.OrdinalIgnoreCase)
+                             || hw.Contains("RAM", StringComparison.OrdinalIgnoreCase);
+                double val = s.Value;
+                if (double.IsNaN(val) || double.IsInfinity(val)) continue;
+
+                switch (s.Kind)
+                {
+                    case SensorKind.Temperature:
+                        if (isCpu && !isGpu && val > cpuTemp) cpuTemp = val;
+                        if (isGpu && val > gpuTemp) gpuTemp = val;
+                        break;
+                    case SensorKind.Load:
+                        if (isCpu && !isGpu)
+                        {
+                            if (name.Contains("Total", StringComparison.OrdinalIgnoreCase)
+                                || name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (val > cpuLoad) cpuLoad = val;
+                            }
+                            else if (val > cpuLoadFallback) cpuLoadFallback = val;
+                        }
+                        if (isGpu && val > gpuLoad) gpuLoad = val;
+                        if (isMem && !isCpu && !isGpu && val > ramLoad) ramLoad = val;
+                        break;
+                    case SensorKind.Clock:
+                        if (isCpu && !isGpu)
+                        {
+                            if (name.Contains("Core", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (val > cpuClock) cpuClock = val;
+                            }
+                            else if (val > cpuClockFallback) cpuClockFallback = val;
+                        }
+                        break;
+                    case SensorKind.Power:
+                        if (isCpu && !isGpu)
+                        {
+                            if (name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (val > cpuPower) cpuPower = val;
+                            }
+                            else if (val > cpuPowerFallback) cpuPowerFallback = val;
+                        }
+                        break;
+                }
+            }
+        }
+
+        v.CpuLoad = cpuLoad > 0 ? cpuLoad : cpuLoadFallback;
+        v.CpuTemp = cpuTemp;
+        v.CpuClock = cpuClock > 0 ? cpuClock : cpuClockFallback;
+        v.CpuPower = cpuPower > 0 ? cpuPower : cpuPowerFallback;
+        v.GpuLoad = gpuLoad;
+        v.GpuTemp = gpuTemp;
+        v.RamPct = ramLoad > 0 ? ramLoad : MemoryStatus.UsedPct();
+        return v;
+    }
+}

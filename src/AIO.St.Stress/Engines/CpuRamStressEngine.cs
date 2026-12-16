@@ -1,0 +1,94 @@
+using System.Diagnostics;
+using AIO.St.Stress.Models;
+using AIO.St.Stress.Support;
+
+namespace AIO.St.Stress.Engines;
+
+public sealed class CpuRamStressEngine : IStressEngine
+{
+    public StressKind Kind => StressKind.CpuRam;
+
+    public StressResult Run(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
+    {
+        StressConfig cfg;
+        try { cfg = config ?? new StressConfig(); } catch { cfg = new StressConfig(); }
+
+        var samples = new List<StressSample>();
+        int errors = 0;
+        bool stoppedByTemp = false;
+        var sw = Stopwatch.StartNew();
+        TimeSpan duration = cfg.Duration > TimeSpan.Zero ? cfg.Duration : TimeSpan.FromSeconds(60);
+        var blocks = new List<byte[]>();
+        long bytesTouched = 0;
+
+        try
+        {
+            blocks = MemoryBurner.Allocate(cfg.MemoryPercent, out int allocErrors);
+            errors += allocErrors;
+            if (blocks.Count == 0)
+            {
+                return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors + 1, samples, false, 0, "MB/s",
+                    "CPU+RAM: memory allocation failed");
+            }
+
+            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet))
+            {
+                uint rng = 0x85EBCA6Bu;
+                double lastThermal = -10, temp = 0, lastSample = 0;
+                long lastBytes = 0;
+                long windowTicks = Stopwatch.Frequency / 5; // 200 ms
+
+                while (sw.Elapsed < duration && !ct.IsCancellationRequested)
+                {
+                    if (sw.Elapsed.TotalSeconds - lastThermal >= 2.0)
+                    {
+                        lastThermal = sw.Elapsed.TotalSeconds;
+                        temp = ThermalMonitor.ReadTempC();
+                    }
+                    if (cfg.MaxTemperatureC > 0 && temp > cfg.MaxTemperatureC)
+                    {
+                        stoppedByTemp = true;
+                        break;
+                    }
+
+                    long start = Stopwatch.GetTimestamp();
+                    while (Stopwatch.GetTimestamp() - start < windowTicks)
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        bytesTouched += MemoryBurner.RandomOps(blocks, ref rng, 1024, ref errors);
+                    }
+
+                    double now = sw.Elapsed.TotalSeconds;
+                    double dt = Math.Max(0.001, now - lastSample);
+                    lastSample = now;
+                    long delta = bytesTouched - lastBytes;
+                    lastBytes = bytesTouched;
+
+                    var s = new StressSample
+                    {
+                        Seconds = now,
+                        CpuLoadPct = 100.0,
+                        ThroughputMbps = delta / 1_048_576.0 / dt,
+                        RamUsedPct = MemoryStatus.UsedPct()
+                    };
+                    samples.Add(s);
+                    ProgressUtil.Report(progress, s);
+                }
+                errors += cpu.Errors;
+            }
+        }
+        catch
+        {
+            errors++;
+        }
+        finally
+        {
+            MemoryBurner.Release(blocks);
+        }
+
+        double avg = sw.Elapsed.TotalSeconds > 0.001
+            ? bytesTouched / 1_048_576.0 / sw.Elapsed.TotalSeconds
+            : 0;
+        return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s");
+    }
+}

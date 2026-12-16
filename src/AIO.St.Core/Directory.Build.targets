@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Localization JSON files are named Strings.<culture>.json, so the default
+    AssignCulture logic treats "ru"/"en" as satellite-assembly cultures and
+    embeds them into AIO.St.Core.resources.dll instead of the main assembly.
+    Core.csproj (owned by the orchestrator, not modified) only globs
+    Localization\*.json, so we force WithCulture=false here and pin an explicit
+    logical name: AIO.St.Core.Localization.Strings.ru.json / ...en.json.
+    JsonLocalizer reads those manifest resources.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Update="Localization\Strings.ru.json;Localization\Strings.en.json">
+      <WithCulture>false</WithCulture>
+      <LogicalName>AIO.St.Core.Localization.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

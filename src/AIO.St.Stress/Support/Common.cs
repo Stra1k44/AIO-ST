@@ -1,0 +1,202 @@
+using System.Runtime.InteropServices;
+using System.Management;
+using AIO.St.Stress.Models;
+
+namespace AIO.St.Stress.Support;
+
+internal sealed class ActionProgress<T> : IProgress<T>
+{
+    private readonly Action<T> _action;
+    public ActionProgress(Action<T> action) => _action = action;
+    public void Report(T value)
+    {
+        try { _action(value); } catch { }
+    }
+}
+
+internal static class ProgressUtil
+{
+    public static void Report(IProgress<StressSample>? progress, StressSample sample)
+    {
+        try { progress?.Report(sample); } catch { }
+    }
+}
+
+internal readonly struct MemorySnapshot
+{
+    public readonly ulong TotalPhys;
+    public readonly ulong AvailPhys;
+    public readonly double UsedPct;
+
+    public MemorySnapshot(ulong total, ulong avail, double used)
+    {
+        TotalPhys = total;
+        AvailPhys = avail;
+        UsedPct = used;
+    }
+}
+
+internal static class MemoryStatus
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    public static MemorySnapshot Get()
+    {
+        try
+        {
+            var st = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref st))
+                return new MemorySnapshot(st.ullTotalPhys, st.ullAvailPhys, Math.Clamp(st.dwMemoryLoad, 0, 100));
+        }
+        catch { }
+        return new MemorySnapshot(0, 0, 0);
+    }
+
+    public static double UsedPct() => Get().UsedPct;
+}
+
+/// <summary>
+/// Optional ACPI thermal zone temperature (Kelvin*10 -> Celsius) via WMI.
+/// Returns 0 when unavailable (no admin rights, no thermal zone, WMI error).
+/// </summary>
+internal static class ThermalMonitor
+{
+    private static readonly object _lock = new();
+    private static DateTime _lastAttempt = DateTime.MinValue;
+    private static bool _available = true;
+
+    public static double ReadTempC()
+    {
+        lock (_lock)
+        {
+            if (!_available && (DateTime.UtcNow - _lastAttempt).TotalSeconds < 60) return 0;
+            _lastAttempt = DateTime.UtcNow;
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(
+                    @"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                double max = 0;
+                using var col = searcher.Get();
+                foreach (ManagementObject mo in col)
+                {
+                    try
+                    {
+                        object? val = mo["CurrentTemperature"];
+                        if (val != null)
+                        {
+                            double raw = Convert.ToDouble(val);
+                            double c = raw / 10.0 - 273.15;
+                            if (c > max && c < 200) max = c;
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { mo.Dispose(); } catch { }
+                    }
+                }
+                _available = true;
+                return max;
+            }
+            catch
+            {
+                _available = false;
+                return 0;
+            }
+        }
+    }
+}
+
+internal static class ResultBuilder
+{
+    public static string KindLabel(StressKind kind) => kind switch
+    {
+        StressKind.Cpu => "CPU",
+        StressKind.CpuRam => "CPU+RAM",
+        StressKind.Memory => "RAM",
+        StressKind.Gpu => "GPU",
+        StressKind.Disk => "Disk",
+        StressKind.Power => "Power",
+        StressKind.Network => "Network",
+        _ => kind.ToString()
+    };
+
+    public static double TempFor(StressKind kind, StressSample s)
+    {
+        if (kind == StressKind.Gpu) return s.GpuTempC > 0 ? s.GpuTempC : s.CpuTempC;
+        return s.CpuTempC > 0 ? s.CpuTempC : s.GpuTempC;
+    }
+
+    public static StressResult Build(
+        StressKind kind, TimeSpan duration, int errors, List<StressSample> samples,
+        bool stoppedByTemp, double throughputAvg, string throughputUnit, string? summaryOverride = null)
+    {
+        samples ??= new List<StressSample>();
+        double minT = double.MaxValue, maxT = double.MinValue, sumT = 0; int nT = 0;
+        double sumLoad = 0, sumClock = 0; int nSamples = 0, nClock = 0;
+
+        foreach (var s in samples)
+        {
+            if (s == null) continue;
+            nSamples++;
+            double t = TempFor(kind, s);
+            // 255 °C — sentinel LHM «нет данных»; не пускаем в агрегаты
+            if (t > 0 && t < 150)
+            {
+                if (t < minT) minT = t;
+                if (t > maxT) maxT = t;
+                sumT += t;
+                nT++;
+            }
+            sumLoad += s.CpuLoadPct;
+            if (s.CpuClockMhz > 0) { sumClock += s.CpuClockMhz; nClock++; }
+        }
+
+        var r = new StressResult
+        {
+            Kind = kind,
+            Duration = duration,
+            Errors = errors,
+            StoppedByTemperature = stoppedByTemp,
+            MinTempC = nT > 0 ? minT : 0,
+            MaxTempC = nT > 0 ? maxT : 0,
+            AvgTempC = nT > 0 ? sumT / nT : 0,
+            AvgCpuLoadPct = nSamples > 0 ? sumLoad / nSamples : 0,
+            AvgCpuClockMhz = nClock > 0 ? sumClock / nClock : 0,
+            ThroughputAvg = throughputAvg,
+            ThroughputUnit = throughputUnit ?? "",
+            Samples = samples
+        };
+        r.Summary = summaryOverride ?? BuildSummary(kind, r);
+        return r;
+    }
+
+    public static string BuildSummary(StressKind kind, StressResult r)
+    {
+        var parts = new List<string>(4);
+        if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power)
+            parts.Add($"{r.AvgCpuLoadPct:0}% load");
+        if (r.AvgTempC > 0) parts.Add($"{r.AvgTempC:0.0}\u00B0C avg");
+        if (!string.IsNullOrEmpty(r.ThroughputUnit) && r.ThroughputAvg > 0)
+            parts.Add($"{r.ThroughputAvg:0.0} {r.ThroughputUnit}");
+        parts.Add($"{r.Errors} errors");
+        if (r.StoppedByTemperature) parts.Add("stopped by temperature");
+        return $"{KindLabel(kind)}: {string.Join(", ", parts)}";
+    }
+}

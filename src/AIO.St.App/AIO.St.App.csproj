@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>AIO.St.App</RootNamespace>
+    <AssemblyName>AIO.St.App</AssemblyName>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AIO.St.Core\AIO.St.Core.csproj" />
+    <ProjectReference Include="..\AIO.St.Stress\AIO.St.Stress.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>AIO.St.Stress</RootNamespace>
+    <AssemblyName>AIO.St.Stress</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AIO.St.Core\AIO.St.Core.csproj" />
+  </ItemGroup>
+</Project>

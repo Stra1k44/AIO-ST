@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>AIO.St.Cli</RootNamespace>
+    <AssemblyName>aio-st</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AIO.St.Core\AIO.St.Core.csproj" />
+    <ProjectReference Include="..\AIO.St.Stress\AIO.St.Stress.csproj" />
+  </ItemGroup>
+</Project>

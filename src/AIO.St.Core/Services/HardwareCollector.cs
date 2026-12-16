@@ -1,0 +1,298 @@
+using System.Globalization;
+using System.Management;
+using System.Text;
+using AIO.St.Core.Models;
+
+#pragma warning disable CA1416 // WMI is Windows-only by design
+
+namespace AIO.St.Core.Services;
+
+/// <summary>
+/// Collects static hardware information through WMI (root\CIMV2).
+/// Every query is isolated: a failing class never breaks the whole collection.
+/// </summary>
+public sealed class HardwareCollector : IHardwareCollector
+{
+    private const string Scope = @"root\CIMV2";
+
+    public HardwareInfo Collect()
+    {
+        var info = new HardwareInfo();
+
+        try { info.HostName = Environment.MachineName ?? ""; } catch { }
+
+        CollectBaseBoard(info);
+        CollectBios(info);
+        CollectCpu(info);
+        CollectMemory(info);
+        CollectDisks(info);
+        CollectGpus(info);
+        CollectOs(info);
+
+        return info;
+    }
+
+    // ---------------------------------------------------------------- sections
+
+    private static void CollectBaseBoard(HardwareInfo info)
+    {
+        try
+        {
+            foreach (var row in Query("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
+            {
+                info.BoardManufacturer = Str(row, "Manufacturer");
+                info.BoardProduct = Str(row, "Product");
+                break;
+            }
+        }
+        catch (Exception ex) { Warn("Win32_BaseBoard", ex); }
+    }
+
+    private static void CollectBios(HardwareInfo info)
+    {
+        try
+        {
+            foreach (var row in Query("SELECT SMBIOSBIOSVersion, Version, ReleaseDate FROM Win32_BIOS"))
+            {
+                var version = Str(row, "SMBIOSBIOSVersion");
+                if (version.Length == 0) version = Str(row, "Version");
+                info.BiosVersion = version;
+                info.BiosDate = FormatWmiDate(Str(row, "ReleaseDate"));
+                break;
+            }
+        }
+        catch (Exception ex) { Warn("Win32_BIOS", ex); }
+    }
+
+    private static void CollectCpu(HardwareInfo info)
+    {
+        try
+        {
+            int cores = 0, threads = 0;
+            string name = "";
+            foreach (var row in Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+            {
+                if (name.Length == 0) name = Collapse(Str(row, "Name"));
+                cores += (int)Num(row, "NumberOfCores");
+                threads += (int)Num(row, "NumberOfLogicalProcessors");
+            }
+            info.CpuName = name;
+            info.CpuCores = cores;
+            info.CpuThreads = threads > 0 ? threads : cores;
+        }
+        catch (Exception ex) { Warn("Win32_Processor", ex); }
+    }
+
+    private static void CollectMemory(HardwareInfo info)
+    {
+        double totalGb = 0;
+        try
+        {
+            var sb = new StringBuilder();
+            int index = 0;
+            foreach (var row in Query("SELECT DeviceLocator, Capacity, Manufacturer, Speed FROM Win32_PhysicalMemory"))
+            {
+                long capacity = (long)Num(row, "Capacity");
+                double gb = capacity / 1073741824.0;
+                totalGb += gb;
+
+                var bank = Str(row, "DeviceLocator");
+                if (bank.Length == 0) bank = "BANK" + index;
+
+                var manufacturer = Str(row, "Manufacturer");
+                long speed = (long)Num(row, "Speed");
+
+                var part = new StringBuilder();
+                part.Append(bank).Append(": ").Append(FormatGb(gb)).Append(" GB");
+                if (manufacturer.Length > 0) part.Append(' ').Append(manufacturer);
+                if (speed > 0) part.Append(' ').Append(speed.ToString(CultureInfo.InvariantCulture));
+
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(part);
+                index++;
+            }
+            info.RamModules = sb.ToString();
+        }
+        catch (Exception ex) { Warn("Win32_PhysicalMemory", ex); }
+
+        // Fallback: total visible memory from the OS when module data is unavailable.
+        if (totalGb <= 0)
+        {
+            try
+            {
+                foreach (var row in Query("SELECT TotalVisibleMemorySize FROM Win32_OperatingSystem"))
+                {
+                    double kb = Num(row, "TotalVisibleMemorySize");
+                    if (kb > 0) totalGb = kb / 1048576.0;
+                    break;
+                }
+            }
+            catch (Exception ex) { Warn("Win32_OperatingSystem(memory)", ex); }
+        }
+
+        info.RamTotalGb = Math.Round(totalGb, 2);
+    }
+
+    private static void CollectDisks(HardwareInfo info)
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var row in Query("SELECT Model, InterfaceType, Size FROM Win32_DiskDrive"))
+            {
+                var model = Collapse(Str(row, "Model"));
+                var iface = Str(row, "InterfaceType");
+                long size = (long)Num(row, "Size");
+                double gb = size > 0 ? Math.Round(size / 1073741824.0) : 0;
+
+                var part = new StringBuilder();
+                if (model.Length == 0) part.Append("Disk");
+                else part.Append(model);
+
+                var details = new List<string>();
+                if (iface.Length > 0) details.Add(iface);
+                if (gb > 0) details.Add(gb.ToString("0", CultureInfo.InvariantCulture) + " GB");
+                if (details.Count > 0) part.Append(" (").Append(string.Join(", ", details)).Append(')');
+
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(part);
+            }
+            info.Disks = sb.ToString();
+        }
+        catch (Exception ex) { Warn("Win32_DiskDrive", ex); }
+    }
+
+    private static void CollectGpus(HardwareInfo info)
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var row in Query("SELECT Name, DriverVersion FROM Win32_VideoController"))
+            {
+                var name = Collapse(Str(row, "Name"));
+                if (name.Length == 0) continue;
+                var driver = Str(row, "DriverVersion");
+
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(name);
+                if (driver.Length > 0) sb.Append(" (driver ").Append(driver).Append(')');
+            }
+            info.Gpus = sb.ToString();
+        }
+        catch (Exception ex) { Warn("Win32_VideoController", ex); }
+    }
+
+    private static void CollectOs(HardwareInfo info)
+    {
+        try
+        {
+            foreach (var row in Query("SELECT Caption, BuildNumber, Version FROM Win32_OperatingSystem"))
+            {
+                info.OsCaption = Collapse(Str(row, "Caption"));
+                var build = Str(row, "BuildNumber");
+                if (build.Length == 0) build = Str(row, "Version");
+                info.OsBuild = build;
+                break;
+            }
+        }
+        catch (Exception ex) { Warn("Win32_OperatingSystem", ex); }
+    }
+
+    // ---------------------------------------------------------------- WMI helpers
+
+    private static List<Dictionary<string, object?>> Query(string wql)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        var options = new System.Management.EnumerationOptions { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(20) };
+        var scope = new ManagementScope(Scope);
+        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(wql), options);
+        using var results = searcher.Get();
+        foreach (var obj in results)
+        {
+            var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var prop in obj.Properties)
+                {
+                    try { row[prop.Name] = prop.Value; } catch { }
+                }
+            }
+            catch { }
+            rows.Add(row);
+            if (obj is IDisposable d) { try { d.Dispose(); } catch { } }
+        }
+        return rows;
+    }
+
+    private static string Str(Dictionary<string, object?> row, string name)
+    {
+        object? value;
+        if (!row.TryGetValue(name, out value) || value == null) return "";
+        try
+        {
+            var s = value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            return s.Trim();
+        }
+        catch { return ""; }
+    }
+
+    private static double Num(Dictionary<string, object?> row, string name)
+    {
+        object? value;
+        if (!row.TryGetValue(name, out value) || value == null) return 0;
+        try { return Convert.ToDouble(value, CultureInfo.InvariantCulture); }
+        catch { return 0; }
+    }
+
+    private static string Collapse(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        bool prevSpace = false;
+        foreach (char c in s.Trim())
+        {
+            bool isSpace = char.IsWhiteSpace(c);
+            if (isSpace)
+            {
+                if (!prevSpace) sb.Append(' ');
+            }
+            else sb.Append(c);
+            prevSpace = isSpace;
+        }
+        return sb.ToString();
+    }
+
+    private static string FormatGb(double gb)
+    {
+        if (gb <= 0) return "0";
+        double rounded = Math.Round(gb, 1);
+        if (Math.Abs(rounded - Math.Round(rounded)) < 0.05)
+            return Math.Round(rounded).ToString("0", CultureInfo.InvariantCulture);
+        return rounded.ToString("0.#", CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatWmiDate(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        // WMI datetime: yyyyMMddHHmmss.ffffff+UUU
+        try
+        {
+            if (raw.Length >= 8)
+            {
+                var datePart = raw.Substring(0, 8);
+                DateTime dt;
+                if (DateTime.TryParseExact(datePart, "yyyyMMdd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out dt))
+                    return dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+        }
+        catch { }
+        return raw;
+    }
+
+    private static void Warn(string source, Exception ex)
+    {
+        try { Console.Error.WriteLine("[AIO-ST] HardwareCollector " + source + ": " + ex.Message); }
+        catch { }
+    }
+}
