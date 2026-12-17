@@ -19,4 +19,6 @@ public sealed class HardwareInfo
     public string OsCaption = "";
     public string OsBuild = "";
     public string HostName = "";
+    public string Devices = "";        // "Class | Name | Status; ..." (PnP, significant classes)
+    public string ProblemDevices = ""; // "Class | Name | ErrorCode; ..." (ConfigManagerErrorCode != 0)
 }

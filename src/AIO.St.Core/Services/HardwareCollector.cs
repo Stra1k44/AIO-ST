@@ -28,6 +28,7 @@ public sealed class HardwareCollector : IHardwareCollector
         CollectDisks(info);
         CollectGpus(info);
         CollectOs(info);
+        CollectPnp(info);
 
         return info;
     }
@@ -196,6 +197,65 @@ public sealed class HardwareCollector : IHardwareCollector
             }
         }
         catch (Exception ex) { Warn("Win32_OperatingSystem", ex); }
+    }
+
+    private static readonly HashSet<string> SignificantPnpClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Display", "Net", "MEDIA", "HDC", "USB", "SCSIAdapter", "System",
+        "Battery", "Bluetooth", "Monitor", "Keyboard", "Mouse", "Firmware", "HIDClass"
+    };
+
+    private const int MaxDevices = 60;
+
+    private static void CollectPnp(HardwareInfo info)
+    {
+        try
+        {
+            var devices = new List<(string Cls, string Name, string Status)>();
+            var problems = new List<(string Cls, string Name, int Code)>();
+            var seenDevices = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenProblems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in Query("SELECT Name, PNPClass, Status, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE PNPClass IS NOT NULL"))
+            {
+                var cls = Str(row, "PNPClass");
+                var name = Collapse(Str(row, "Name"));
+                if (cls.Length == 0 || name.Length == 0) continue;
+
+                int code = (int)Num(row, "ConfigManagerErrorCode");
+                if (code != 0)
+                {
+                    string pkey = cls + "|" + name + "|" + code;
+                    if (seenProblems.Add(pkey))
+                        problems.Add((cls, name, code));
+                }
+
+                if (!SignificantPnpClasses.Contains(cls)) continue;
+                if (devices.Count >= MaxDevices) continue;
+
+                var status = Str(row, "Status");
+                if (status.Length == 0) status = code != 0 ? "Error " + code : "Unknown";
+
+                string key = cls + "|" + name + "|" + status;
+                if (!seenDevices.Add(key)) continue;
+                devices.Add((cls, name, status));
+            }
+
+            devices.Sort((a, b) =>
+            {
+                int c = string.Compare(a.Cls, b.Cls, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+            problems.Sort((a, b) =>
+            {
+                int c = string.Compare(a.Cls, b.Cls, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+
+            info.Devices = string.Join("; ", devices.ConvertAll(d => d.Cls + " | " + d.Name + " | " + d.Status));
+            info.ProblemDevices = string.Join("; ", problems.ConvertAll(p => p.Cls + " | " + p.Name + " | " + p.Code.ToString(CultureInfo.InvariantCulture)));
+        }
+        catch (Exception ex) { Warn("Win32_PnPEntity", ex); }
     }
 
     // ---------------------------------------------------------------- WMI helpers

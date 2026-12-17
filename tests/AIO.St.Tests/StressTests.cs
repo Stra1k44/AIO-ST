@@ -65,6 +65,7 @@ public class StressTests
         Assert.Contains(StressKind.Network, kinds);
         Assert.Contains(StressKind.Integer, kinds);
         Assert.Contains(StressKind.Cache, kinds);
+        Assert.Contains(StressKind.Linpack, kinds);
     }
 
     [Fact]
@@ -105,6 +106,27 @@ public class StressTests
 
         Assert.NotNull(result);
         Assert.Equal(StressKind.Cache, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+    }
+
+    [Fact]
+    public void CpuLinpackStressEngine_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new CpuLinpackStressEngine();
+        Assert.Equal(StressKind.Linpack, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.Linpack,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Linpack, result.Kind);
         Assert.Equal(0, result.Errors);
         Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
     }

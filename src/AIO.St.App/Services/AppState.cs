@@ -39,4 +39,13 @@ public static class AppState
 public static class AppSettings
 {
     public static int PollIntervalMs { get; set; } = 1000;
+
+    /// <summary>Master switch for tray temperature alerts.</summary>
+    public static bool AlertsEnabled { get; set; } = true;
+
+    /// <summary>CPU temperature alert threshold, °C.</summary>
+    public static double CpuTempLimitC { get; set; } = 85;
+
+    /// <summary>GPU temperature alert threshold, °C.</summary>
+    public static double GpuTempLimitC { get; set; } = 80;
 }

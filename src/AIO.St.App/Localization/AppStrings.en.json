@@ -78,5 +78,21 @@
   "mon_export_csv": "Export CSV",
   "mon_export_saved": "CSV saved: {0}",
   "mon_export_empty": "No data to export",
-  "mon_export_error": "CSV export error: {0}"
+  "mon_export_error": "CSV export error: {0}",
+  "settings_alerts": "Notifications (alerts)",
+  "alerts_enable": "Enable notifications",
+  "alerts_cpu_limit": "CPU threshold, °C",
+  "alerts_gpu_limit": "GPU threshold, °C",
+  "alerts_hint": "When a threshold is exceeded — a tray notification and a sound alert. Repeats at most once per minute and only after the temperature drops 5 °C below the threshold.",
+  "alerts_range_hint": "Threshold: 30 to 120 °C. Settings are applied immediately.",
+  "alerts_invalid": "Threshold must be a number from 30 to 120 °C",
+  "alert_cpu_temp": "CPU temperature {0} °C (threshold {1} °C)",
+  "alert_gpu_temp": "GPU temperature {0} °C (threshold {1} °C)",
+  "tray_open": "Open",
+  "tray_hide": "Hide",
+  "tray_exit": "Exit",
+  "tray_tooltip_both": "AIO-ST — CPU {0}°C / GPU {1}°C",
+  "tray_tooltip_cpu": "AIO-ST — CPU {0}°C",
+  "tray_tooltip_gpu": "AIO-ST — GPU {0}°C",
+  "tray_tooltip_none": "AIO-ST"
 }

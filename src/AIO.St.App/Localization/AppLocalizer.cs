@@ -226,7 +226,23 @@ public sealed class AppLocalizer : ILocalizer
         ["settings_poll"] = "Интервал опроса датчиков",
         ["settings_ms"] = "мс",
         ["settings_hint"] = "Настройки применяются сразу.",
-        ["settings_saved"] = "Применено"
+        ["settings_saved"] = "Применено",
+        ["settings_alerts"] = "Уведомления (алерты)",
+        ["alerts_enable"] = "Включить уведомления",
+        ["alerts_cpu_limit"] = "Порог CPU, °C",
+        ["alerts_gpu_limit"] = "Порог GPU, °C",
+        ["alerts_hint"] = "При превышении порога — уведомление в трее и звуковой сигнал. Повторно — не чаще раза в минуту и только после снижения температуры на 5 °C ниже порога.",
+        ["alerts_range_hint"] = "Порог: от 30 до 120 °C. Настройки применяются сразу.",
+        ["alerts_invalid"] = "Порог должен быть числом от 30 до 120 °C",
+        ["alert_cpu_temp"] = "Температура CPU {0} °C (порог {1} °C)",
+        ["alert_gpu_temp"] = "Температура GPU {0} °C (порог {1} °C)",
+        ["tray_open"] = "Открыть",
+        ["tray_hide"] = "Скрыть",
+        ["tray_exit"] = "Выход",
+        ["tray_tooltip_both"] = "AIO-ST — CPU {0}°C / GPU {1}°C",
+        ["tray_tooltip_cpu"] = "AIO-ST — CPU {0}°C",
+        ["tray_tooltip_gpu"] = "AIO-ST — GPU {0}°C",
+        ["tray_tooltip_none"] = "AIO-ST"
     };
 
     private static readonly Dictionary<string, string> En = new()
@@ -443,7 +459,23 @@ public sealed class AppLocalizer : ILocalizer
         ["settings_poll"] = "Sensor polling interval",
         ["settings_ms"] = "ms",
         ["settings_hint"] = "Settings are applied immediately.",
-        ["settings_saved"] = "Applied"
+        ["settings_saved"] = "Applied",
+        ["settings_alerts"] = "Notifications (alerts)",
+        ["alerts_enable"] = "Enable notifications",
+        ["alerts_cpu_limit"] = "CPU threshold, °C",
+        ["alerts_gpu_limit"] = "GPU threshold, °C",
+        ["alerts_hint"] = "When a threshold is exceeded — a tray notification and a sound alert. Repeats at most once per minute and only after the temperature drops 5 °C below the threshold.",
+        ["alerts_range_hint"] = "Threshold: 30 to 120 °C. Settings are applied immediately.",
+        ["alerts_invalid"] = "Threshold must be a number from 30 to 120 °C",
+        ["alert_cpu_temp"] = "CPU temperature {0} °C (threshold {1} °C)",
+        ["alert_gpu_temp"] = "GPU temperature {0} °C (threshold {1} °C)",
+        ["tray_open"] = "Open",
+        ["tray_hide"] = "Hide",
+        ["tray_exit"] = "Exit",
+        ["tray_tooltip_both"] = "AIO-ST — CPU {0}°C / GPU {1}°C",
+        ["tray_tooltip_cpu"] = "AIO-ST — CPU {0}°C",
+        ["tray_tooltip_gpu"] = "AIO-ST — GPU {0}°C",
+        ["tray_tooltip_none"] = "AIO-ST"
     };
 
     static AppLocalizer()

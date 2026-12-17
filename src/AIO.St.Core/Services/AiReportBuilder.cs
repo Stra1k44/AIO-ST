@@ -44,6 +44,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
             AppendHeader(sb, data);
             AppendAiInstructions(sb);
             AppendSystem(sb, data);
+            AppendDevices(sb, data);
             AppendSmart(sb, data);
             AppendEvents(sb, data);
             AppendStress(sb, data);
@@ -183,6 +184,8 @@ public sealed class AiReportBuilder : IAiReportBuilder
                     OsCaption = hw.OsCaption ?? "",
                     OsBuild = hw.OsBuild ?? "",
                     HostName = hw.HostName ?? "",
+                    Devices = hw.Devices ?? "",
+                    ProblemDevices = hw.ProblemDevices ?? "",
                 },
                 Smart = smart,
                 Events = new
@@ -288,6 +291,80 @@ public sealed class AiReportBuilder : IAiReportBuilder
         MdRow(sb, "Диски", hw.Disks);
         MdRow(sb, "Видео", hw.Gpus);
         sb.Append('\n');
+    }
+
+    private static void AppendDevices(StringBuilder sb, ReportData data)
+    {
+        var hw = data.Hardware ?? new HardwareInfo();
+        sb.Append("## Устройства\n\n");
+
+        var devices = SplitList(hw.Devices);
+        var problems = SplitList(hw.ProblemDevices);
+
+        if (devices.Count == 0 && problems.Count == 0)
+        {
+            sb.Append("Нет данных.\n\n");
+            return;
+        }
+
+        if (devices.Count > 0)
+        {
+            sb.Append("| Class | Устройство | Статус |\n");
+            sb.Append("|---|---|---|\n");
+            foreach (var raw in devices)
+            {
+                var parts = SplitParts(raw);
+                string cls = parts.Count > 0 ? parts[0] : "";
+                string name = parts.Count > 1 ? parts[1] : "";
+                string status = parts.Count > 2 ? parts[2] : "";
+                sb.Append("| ").Append(Cell(cls))
+                  .Append(" | ").Append(Cell(name))
+                  .Append(" | ").Append(Cell(status))
+                  .Append(" |\n");
+            }
+            sb.Append('\n');
+        }
+        else
+        {
+            sb.Append("Устройства: нет данных.\n\n");
+        }
+
+        if (problems.Count > 0)
+        {
+            sb.Append("Проблемные устройства: ");
+            var brief = new List<string>();
+            for (int i = 0; i < problems.Count && i < 10; i++)
+            {
+                var parts = SplitParts(problems[i]);
+                string cls = parts.Count > 0 ? parts[0] : "";
+                string name = parts.Count > 1 ? parts[1] : "";
+                string code = parts.Count > 2 ? parts[2] : "";
+                brief.Add(Esc((cls + " | " + name + " (код " + code + ")").Trim()));
+            }
+            sb.Append(string.Join("; ", brief));
+            if (problems.Count > brief.Count) sb.Append("; … ещё ").Append((problems.Count - brief.Count).ToString(Inv));
+            sb.Append("\n\n");
+        }
+    }
+
+    private static List<string> SplitList(string? value)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(value)) return list;
+        foreach (var chunk in value.Replace("\r\n", "\n").Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = chunk.Trim();
+            if (t.Length > 0) list.Add(t);
+        }
+        return list;
+    }
+
+    private static List<string> SplitParts(string entry)
+    {
+        var list = new List<string>();
+        foreach (var p in (entry ?? "").Split('|'))
+            list.Add(p.Trim());
+        return list;
     }
 
     private static void AppendSmart(StringBuilder sb, ReportData data)
@@ -538,6 +615,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
                "<!-- /ai-instructions -->\n\n" +
                "## Система\n\nНет данных.\n\n" +
                "## SMART\n\nНет данных.\n\n" +
+               "## Устройства\n\nНет данных.\n\n" +
                "## Журнал событий (7 дней)\n\nНет данных.\n\n" +
                "## Стресс-тесты\n\nНет данных.\n\n" +
                "## Бенчмарки\n\nНет данных.\n\n" +

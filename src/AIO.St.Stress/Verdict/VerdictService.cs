@@ -14,6 +14,7 @@ public sealed class VerdictService : IVerdictService
     public const string AreaStress = "Стресс-тесты";
     public const string AreaSensors = "Датчики";
     public const string AreaEvents = "Журнал событий";
+    public const string AreaDevices = "Устройства";
     public const string NoData = "нет данных";
 
     public List<VerdictItem> Evaluate(
@@ -30,6 +31,7 @@ public sealed class VerdictService : IVerdictService
         try { EvaluateStress(stress, sensors, items); } catch { items.Add(Make(AreaStress, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить стресс-тесты")); }
         try { EvaluateSensors(sensors, items); } catch { items.Add(Make(AreaSensors, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить датчики")); }
         try { EvaluateEvents(events, items); } catch { items.Add(Make(AreaEvents, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить журнал")); }
+        try { EvaluateDevices(hw, items); } catch { items.Add(Make(AreaDevices, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить устройства")); }
 
         return items;
     }
@@ -326,6 +328,42 @@ public sealed class VerdictService : IVerdictService
             items.Add(Make(AreaEvents, VerdictStatus.Ok, "OK",
                 $"ошибок WHEA нет (ошибок: {events.TotalErrors}, предупреждений: {events.TotalWarnings})"));
         }
+    }
+
+    // ---------------------------------------------------------------- Devices
+
+    private static void EvaluateDevices(HardwareInfo? hw, List<VerdictItem> items)
+    {
+        if (hw is null) return;
+        string raw = (hw.ProblemDevices ?? "").Trim();
+        if (raw.Length == 0) return;
+
+        var entries = new List<string>();
+        foreach (var chunk in raw.Replace("\r\n", "\n").Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = chunk.Trim();
+            if (t.Length > 0) entries.Add(t);
+        }
+        if (entries.Count == 0) return;
+
+        var brief = new List<string>();
+        foreach (var entry in entries)
+        {
+            if (brief.Count >= 3) break;
+            var parts = new List<string>();
+            foreach (var p in entry.Split('|')) parts.Add(p.Trim());
+            string cls = parts.Count > 0 ? parts[0] : "";
+            string name = parts.Count > 1 ? parts[1] : "";
+            string code = parts.Count > 2 ? parts[2] : "";
+            string label = cls.Length > 0 && name.Length > 0 ? cls + " — " + name
+                         : cls.Length > 0 ? cls
+                         : name;
+            brief.Add(label.Length > 0 ? label + " (код " + code + ")" : entry);
+        }
+
+        string detail = string.Join("; ", brief);
+        if (entries.Count > brief.Count) detail += $"; ещё {entries.Count - brief.Count}";
+        items.Add(Make(AreaDevices, VerdictStatus.Warning, "Проблемные устройства", detail));
     }
 
     // ---------------------------------------------------------------- helpers

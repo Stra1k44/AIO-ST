@@ -78,5 +78,21 @@
   "mon_export_csv": "Экспорт CSV",
   "mon_export_saved": "CSV сохранён: {0}",
   "mon_export_empty": "Нет данных для экспорта",
-  "mon_export_error": "Ошибка экспорта CSV: {0}"
+  "mon_export_error": "Ошибка экспорта CSV: {0}",
+  "settings_alerts": "Уведомления (алерты)",
+  "alerts_enable": "Включить уведомления",
+  "alerts_cpu_limit": "Порог CPU, °C",
+  "alerts_gpu_limit": "Порог GPU, °C",
+  "alerts_hint": "При превышении порога — уведомление в трее и звуковой сигнал. Повторно — не чаще раза в минуту и только после снижения температуры на 5 °C ниже порога.",
+  "alerts_range_hint": "Порог: от 30 до 120 °C. Настройки применяются сразу.",
+  "alerts_invalid": "Порог должен быть числом от 30 до 120 °C",
+  "alert_cpu_temp": "Температура CPU {0} °C (порог {1} °C)",
+  "alert_gpu_temp": "Температура GPU {0} °C (порог {1} °C)",
+  "tray_open": "Открыть",
+  "tray_hide": "Скрыть",
+  "tray_exit": "Выход",
+  "tray_tooltip_both": "AIO-ST — CPU {0}°C / GPU {1}°C",
+  "tray_tooltip_cpu": "AIO-ST — CPU {0}°C",
+  "tray_tooltip_gpu": "AIO-ST — GPU {0}°C",
+  "tray_tooltip_none": "AIO-ST"
 }

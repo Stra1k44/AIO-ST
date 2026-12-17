@@ -22,7 +22,7 @@ public sealed class StressTestRunner
     {
         StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
         StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram,
-        StressKind.Integer, StressKind.Cache
+        StressKind.Integer, StressKind.Cache, StressKind.Linpack
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -74,7 +74,7 @@ public sealed class StressTestRunner
                 {
                     var v = ReadSensors(_sensors);
                     if (v.CpuLoad <= 0 && cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power
-                            or StressKind.Integer or StressKind.Cache)
+                            or StressKind.Integer or StressKind.Cache or StressKind.Linpack)
                         v.CpuLoad = 100.0; // CPU-bound engine: sensors unavailable -> engine drives all cores
                     double thr = Volatile.Read(ref latestThroughput);
                     var sample = new StressSample
@@ -206,6 +206,7 @@ public sealed class StressTestRunner
         StressKind.Vram => new VramStressEngine(),
         StressKind.Integer => new CpuIntegerStressEngine(),
         StressKind.Cache => new CpuCacheStressEngine(),
+        StressKind.Linpack => new CpuLinpackStressEngine(),
         _ => new CpuStressEngine()
     };
 

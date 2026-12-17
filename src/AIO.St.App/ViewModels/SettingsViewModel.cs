@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
@@ -25,6 +26,7 @@ public partial class SettingsViewModel : ObservableObject
 {
     private readonly ILocalizer _localizer;
     private bool _initialized;
+    private bool _syncingLimitText;
 
     public LanguageOption[] Languages { get; } =
     {
@@ -54,6 +56,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private LanguageOption? _selectedLanguage;
     [ObservableProperty] private int _selectedPollInterval;
     [ObservableProperty] private string _status = string.Empty;
+    [ObservableProperty] private bool _alertsEnabled;
+    [ObservableProperty] private string _cpuLimitText = string.Empty;
+    [ObservableProperty] private string _gpuLimitText = string.Empty;
 
     public SettingsViewModel(ILocalizer localizer)
     {
@@ -61,6 +66,9 @@ public partial class SettingsViewModel : ObservableObject
         var code = string.Equals(localizer.Culture, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
         _selectedLanguage = Languages.FirstOrDefault(l => l.Code == code) ?? Languages[0];
         _selectedPollInterval = PollIntervals.Any(p => p.Value == AppSettings.PollIntervalMs) ? AppSettings.PollIntervalMs : 1000;
+        _alertsEnabled = AppSettings.AlertsEnabled;
+        _cpuLimitText = FormatLimit(AppSettings.CpuTempLimitC);
+        _gpuLimitText = FormatLimit(AppSettings.GpuTempLimitC);
         _initialized = true;
     }
 
@@ -80,5 +88,61 @@ public partial class SettingsViewModel : ObservableObject
         if (value <= 0) value = 1000;
         AppSettings.PollIntervalMs = value;
         if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnAlertsEnabledChanged(bool value)
+    {
+        AppSettings.AlertsEnabled = value;
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnCpuLimitTextChanged(string value)
+    {
+        if (_syncingLimitText) return;
+        if (TryParseLimit(value, out var limit))
+        {
+            AppSettings.CpuTempLimitC = limit;
+            if (_initialized) Status = Loc.Instance["settings_saved"];
+        }
+        else
+        {
+            var reverted = FormatLimit(AppSettings.CpuTempLimitC);
+            _syncingLimitText = true;
+            try { CpuLimitText = reverted; } finally { _syncingLimitText = false; }
+            if (_initialized) Status = Loc.Instance["alerts_invalid"];
+        }
+    }
+
+    partial void OnGpuLimitTextChanged(string value)
+    {
+        if (_syncingLimitText) return;
+        if (TryParseLimit(value, out var limit))
+        {
+            AppSettings.GpuTempLimitC = limit;
+            if (_initialized) Status = Loc.Instance["settings_saved"];
+        }
+        else
+        {
+            var reverted = FormatLimit(AppSettings.GpuTempLimitC);
+            _syncingLimitText = true;
+            try { GpuLimitText = reverted; } finally { _syncingLimitText = false; }
+            if (_initialized) Status = Loc.Instance["alerts_invalid"];
+        }
+    }
+
+    private static string FormatLimit(double value) =>
+        value.ToString("0.#", CultureInfo.CurrentCulture);
+
+    private static bool TryParseLimit(string? text, out double limit)
+    {
+        limit = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var normalized = text.Trim().Replace(',', '.');
+        if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+            return false;
+        if (double.IsNaN(parsed) || double.IsInfinity(parsed)) return false;
+        if (parsed < AlertsService.MinLimitC || parsed > AlertsService.MaxLimitC) return false;
+        limit = parsed;
+        return true;
     }
 }

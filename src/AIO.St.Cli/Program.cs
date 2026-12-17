@@ -98,7 +98,7 @@ internal static class Program
   smart                                   таблица SMART накопителей
   events [--days N]                       ошибки/предупреждения журналов (по умолчанию 7 дней)
   stress --kind <вид> [параметры]         стресс-тест
-        виды: cpu | cpurem | memory | gpu | vram | disk | power | network
+        виды: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache | linpack
         --seconds N        длительность, сек (по умолчанию 60)
         --threads N        число потоков (0 = по числу логических ядер)
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)

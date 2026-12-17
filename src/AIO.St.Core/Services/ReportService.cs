@@ -87,6 +87,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
             AppendHero(sb, data);
             AppendToc(sb);
             AppendHardware(sb, data);
+            AppendDevices(sb, data);
             AppendSmart(sb, data);
             AppendEvents(sb, data);
             AppendStress(sb, data);
@@ -161,6 +162,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
     {
         sb.Append("<nav class=\"toc\">");
         sb.Append("<a href=\"#hardware\">Hardware</a>");
+        sb.Append("<a href=\"#devices\">Устройства (PnP)</a>");
         sb.Append("<a href=\"#smart\">SMART</a>");
         sb.Append("<a href=\"#events\">Events</a>");
         sb.Append("<a href=\"#stress\">Stress</a>");
@@ -194,6 +196,103 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         Row(sb, "Operating system", os);
 
         sb.Append("</table>\n</section>\n");
+    }
+
+    private static void AppendDevices(StringBuilder sb, ReportData data)
+    {
+        var hw = data.Hardware ?? new HardwareInfo();
+        sb.Append("<section class=\"card\" id=\"devices\">\n<h2>Устройства (PnP)</h2>\n");
+
+        var devices = SplitList(hw.Devices);
+        var problemKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var problems = SplitList(hw.ProblemDevices);
+        foreach (var p in problems)
+        {
+            var pp = SplitParts(p);
+            if (pp.Count >= 2) problemKeys.Add(pp[0] + "|" + pp[1]);
+        }
+
+        if (devices.Count == 0 && problems.Count == 0)
+        {
+            sb.Append("<p class=\"muted\">нет данных</p>\n");
+            sb.Append("</section>\n");
+            return;
+        }
+
+        if (problems.Count > 0)
+        {
+            sb.Append("<p><span class=\"badge b-err\">Проблемные устройства: ")
+              .Append(E(problems.Count.ToString(Inv))).Append("</span></p>\n");
+        }
+
+        if (devices.Count > 0)
+        {
+            sb.Append("<table>\n<thead><tr><th>Class</th><th>Устройство</th><th>Статус</th></tr></thead>\n<tbody>\n");
+            foreach (var raw in devices)
+            {
+                var parts = SplitParts(raw);
+                string cls = parts.Count > 0 ? parts[0] : "";
+                string name = parts.Count > 1 ? parts[1] : "";
+                string status = parts.Count > 2 ? parts[2] : "";
+
+                bool isProblem = problemKeys.Contains(cls + "|" + name) ||
+                                 (!string.IsNullOrEmpty(status) &&
+                                  !status.Equals("OK", StringComparison.OrdinalIgnoreCase) &&
+                                  !status.Equals("Degraded", StringComparison.OrdinalIgnoreCase));
+
+                sb.Append(isProblem ? "<tr style=\"background:rgba(255,92,92,.08)\">" : "<tr>");
+                sb.Append("<td>").Append(E(cls)).Append("</td>");
+                sb.Append("<td>").Append(E(name)).Append("</td>");
+                sb.Append("<td>");
+                if (isProblem)
+                    sb.Append("<span class=\"badge b-err\">").Append(E(status.Length > 0 ? status : "Error")).Append("</span>");
+                else
+                    sb.Append(E(status));
+                sb.Append("</td></tr>\n");
+            }
+            sb.Append("</tbody>\n</table>\n");
+        }
+        else
+        {
+            sb.Append("<p class=\"muted\">нет данных</p>\n");
+        }
+
+        if (problems.Count > 0)
+        {
+            sb.Append("<h3>Проблемные устройства</h3>\n<table>\n<thead><tr><th>Class</th><th>Устройство</th><th>Код ошибки</th></tr></thead>\n<tbody>\n");
+            foreach (var raw in problems)
+            {
+                var parts = SplitParts(raw);
+                string cls = parts.Count > 0 ? parts[0] : "";
+                string name = parts.Count > 1 ? parts[1] : "";
+                string code = parts.Count > 2 ? parts[2] : "";
+                sb.Append("<tr><td>").Append(E(cls)).Append("</td><td>").Append(E(name))
+                  .Append("</td><td><span class=\"badge b-err\">").Append(E(code)).Append("</span></td></tr>\n");
+            }
+            sb.Append("</tbody>\n</table>\n");
+        }
+
+        sb.Append("</section>\n");
+    }
+
+    private static List<string> SplitList(string? value)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(value)) return list;
+        foreach (var chunk in value.Replace("\r\n", "\n").Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = chunk.Trim();
+            if (t.Length > 0) list.Add(t);
+        }
+        return list;
+    }
+
+    private static List<string> SplitParts(string entry)
+    {
+        var list = new List<string>();
+        foreach (var p in (entry ?? "").Split('|'))
+            list.Add(p.Trim());
+        return list;
     }
 
     private static void AppendSmart(StringBuilder sb, ReportData data)

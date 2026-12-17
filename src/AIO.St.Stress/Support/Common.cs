@@ -137,6 +137,7 @@ internal static class ResultBuilder
         StressKind.Vram => "VRAM",
         StressKind.Integer => "CPU Integer",
         StressKind.Cache => "CPU Cache",
+        StressKind.Linpack => "Linpack",
         _ => kind.ToString()
     };
 
@@ -202,7 +203,7 @@ internal static class ResultBuilder
     public static string BuildSummary(StressKind kind, StressResult r)
     {
         var parts = new List<string>(4);
-        if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power or StressKind.Integer or StressKind.Cache)
+        if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power or StressKind.Integer or StressKind.Cache or StressKind.Linpack)
             parts.Add($"{r.AvgCpuLoadPct:0}% load");
         if (r.AvgTempC > 0) parts.Add($"{r.AvgTempC:0.0}\u00B0C avg");
         if (!string.IsNullOrEmpty(r.ThroughputUnit) && r.ThroughputAvg > 0)
