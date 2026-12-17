@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using System.Security.Cryptography;
 using AIO.St.Stress.Engines;
 using AIO.St.Stress.Models;
 
@@ -160,6 +161,206 @@ public sealed class BenchmarkRunner
         }
     }
 
+    public BenchmarkResult RunAes()
+    {
+        const string name = "AES";
+        try
+        {
+            const int size = 32 * 1024 * 1024;
+            const int chunk = 1024 * 1024; // divisible by AES block size (16)
+            var data = new byte[size];
+            var output = new byte[size];
+            new Random(11).NextBytes(data);
+
+            using var aes = System.Security.Cryptography.Aes.Create();
+            aes.KeySize = 256;
+            aes.Mode = CipherMode.ECB;
+            aes.Padding = PaddingMode.None;
+            aes.GenerateKey();
+            using var enc = aes.CreateEncryptor();
+
+            // warm up
+            enc.TransformBlock(data, 0, chunk, output, 0);
+
+            const double minSeconds = 1.0;
+            const double maxSeconds = 4.0;
+            int passes = 0;
+            var sw = Stopwatch.StartNew();
+            do
+            {
+                for (int off = 0; off < size; off += chunk)
+                {
+                    enc.TransformBlock(data, off, chunk, output, off);
+                }
+                passes++;
+            }
+            while (sw.Elapsed.TotalSeconds < minSeconds && sw.Elapsed.TotalSeconds < maxSeconds);
+            sw.Stop();
+
+            double mbps = passes * (double)size / 1_048_576.0 / Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            return new BenchmarkResult
+            {
+                Name = name,
+                Score = Math.Round(mbps, 1),
+                Unit = "MB/s",
+                Details = $"AES-256-ECB, {passes} x 32 MB in {sw.Elapsed.TotalSeconds:0.00} s"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new BenchmarkResult { Name = name, Score = 0, Unit = "MB/s", Details = "Error: " + ex.Message };
+        }
+    }
+
+    public BenchmarkResult RunSha()
+    {
+        const string name = "SHA-256";
+        try
+        {
+            const int size = 16 * 1024 * 1024;
+            const int chunk = 1024 * 1024;
+            var data = new byte[size];
+            new Random(13).NextBytes(data);
+
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+            // warm up
+            for (int off = 0; off < size; off += chunk) hash.AppendData(data, off, chunk);
+            var digest = hash.GetHashAndReset();
+
+            const double minSeconds = 1.0;
+            const double maxSeconds = 4.0;
+            int passes = 0;
+            var sw = Stopwatch.StartNew();
+            do
+            {
+                for (int off = 0; off < size; off += chunk) hash.AppendData(data, off, chunk);
+                digest = hash.GetHashAndReset();
+                passes++;
+            }
+            while (sw.Elapsed.TotalSeconds < minSeconds && sw.Elapsed.TotalSeconds < maxSeconds);
+            sw.Stop();
+
+            double mbps = passes * (double)size / 1_048_576.0 / Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            return new BenchmarkResult
+            {
+                Name = name,
+                Score = Math.Round(mbps, 1),
+                Unit = "MB/s",
+                Details = $"IncrementalHash, {passes} x 16 MB, digest {Convert.ToHexString(digest.AsSpan(0, 4))}..."
+            };
+        }
+        catch (Exception ex)
+        {
+            return new BenchmarkResult { Name = name, Score = 0, Unit = "MB/s", Details = "Error: " + ex.Message };
+        }
+    }
+
+    public BenchmarkResult RunMemoryLatency()
+    {
+        const string name = "Memory Latency";
+        try
+        {
+            // 16M entries x 4 bytes = 64 MB, well beyond a typical CPU cache.
+            const int count = 16 * 1024 * 1024;
+            var next = new int[count];
+            for (int i = 0; i < count; i++) next[i] = i;
+            var rng = new Random(42);
+            for (int i = count - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                (next[i], next[j]) = (next[j], next[i]);
+            }
+
+            int idx = 0;
+            // warm up TLB / caches
+            for (int i = 0; i < 500_000; i++) idx = next[idx];
+
+            const long batch = 500_000;
+            const double workSeconds = 1.5;
+            long steps = 0;
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalSeconds < workSeconds)
+            {
+                for (int i = 0; i < batch; i++) idx = next[idx];
+                steps += batch;
+            }
+            sw.Stop();
+
+            double ns = sw.Elapsed.TotalNanoseconds / Math.Max(1, steps);
+            return new BenchmarkResult
+            {
+                Name = name,
+                Score = Math.Round(ns, 2),
+                Unit = "ns",
+                Details = $"pointer chase over 64 MB, {steps:N0} dependent loads, sink={idx}"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new BenchmarkResult { Name = name, Score = 0, Unit = "ns", Details = "Error: " + ex.Message };
+        }
+    }
+
+    public BenchmarkResult RunDiskRandom(string path = "")
+    {
+        const string name = "Disk 4K Random";
+        string file = "";
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(path) ? Path.GetTempPath() : path;
+            file = Path.Combine(dir, $"aio_st_rand_{Guid.NewGuid():N}.bin");
+            const int fileSize = 128 * 1024 * 1024;
+            const int writeChunk = 4 * 1024 * 1024;
+            var wbuf = new byte[writeChunk];
+            new Random(7).NextBytes(wbuf);
+            using (var fs = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.None))
+            {
+                for (int written = 0; written < fileSize; written += writeChunk) fs.Write(wbuf, 0, writeChunk);
+            }
+
+            const int block = 4096;
+            long blocks = fileSize / block;
+            var buf = new byte[block];
+            var rng = new Random(99);
+            long totalRead = 0;
+            int ops = 0;
+            var sw = Stopwatch.StartNew();
+            using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None, block, FileOptions.RandomAccess))
+            {
+                do
+                {
+                    for (int i = 0; i < 4000; i++)
+                    {
+                        long offset = rng.NextInt64(blocks) * block;
+                        fs.Position = offset;
+                        totalRead += fs.Read(buf, 0, block);
+                    }
+                    ops += 4000;
+                }
+                while (sw.Elapsed.TotalSeconds < 1.0 && ops < 200000);
+            }
+            sw.Stop();
+
+            double iops = ops / Math.Max(0.001, sw.Elapsed.TotalSeconds);
+            return new BenchmarkResult
+            {
+                Name = name,
+                Score = Math.Round(iops, 1),
+                Unit = "IOPS",
+                Details = $"{ops} random 4K reads in {sw.Elapsed.TotalSeconds:0.00} s, {totalRead / 1_048_576.0:0} MB read"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new BenchmarkResult { Name = name, Score = 0, Unit = "IOPS", Details = "Error: " + ex.Message };
+        }
+        finally
+        {
+            try { if (!string.IsNullOrEmpty(file) && File.Exists(file)) File.Delete(file); } catch { }
+        }
+    }
+
     public BenchmarkResult RunGpu()
     {
         const string name = "GPU (OpenGL)";
@@ -215,7 +416,11 @@ public sealed class BenchmarkRunner
         try { list.Add(RunCpuSingle()); } catch { }
         try { list.Add(RunCpuMulti()); } catch { }
         try { list.Add(RunMemory()); } catch { }
+        try { list.Add(RunMemoryLatency()); } catch { }
+        try { list.Add(RunAes()); } catch { }
+        try { list.Add(RunSha()); } catch { }
         try { list.Add(RunDisk()); } catch { }
+        try { list.Add(RunDiskRandom()); } catch { }
         try { list.Add(RunGpu()); } catch { }
         return list;
     }

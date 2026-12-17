@@ -26,8 +26,20 @@ public static class BenchmarkRunner
         progress?.Report("GPU (OpenGL)");
         results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunGpu(), "GPU (OpenGL)"));
 
+        progress?.Report("AES");
+        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunAes(), "AES"));
+
+        progress?.Report("SHA-256");
+        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunSha(), "SHA-256"));
+
+        progress?.Report("Memory Latency");
+        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunMemoryLatency(), "Memory Latency"));
+
         progress?.Report("Disk write/read");
         results.AddRange(SafeDisk(progress));
+
+        progress?.Report("Disk 4K Random");
+        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunDiskRandom(), "Disk 4K Random"));
 
         return results;
     }

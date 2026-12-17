@@ -167,9 +167,9 @@ internal static class InfoCommands
             Output.Text(s.MediaType),
             s.SizeGb.ToString(CultureInfo.InvariantCulture),
             Output.Text(s.Health),
-            s.Wear.ToString(CultureInfo.InvariantCulture) + "%",
-            s.PowerOnHours.ToString(CultureInfo.InvariantCulture),
-            $"{s.ReadErrors}/{s.WriteErrors}",
+            s.Wear < 0 ? "—" : s.Wear.ToString(CultureInfo.InvariantCulture) + "%",
+            s.PowerOnHours < 0 ? "—" : s.PowerOnHours.ToString(CultureInfo.InvariantCulture),
+            $"{(s.ReadErrors < 0 ? "—" : s.ReadErrors.ToString(CultureInfo.InvariantCulture))}/{(s.WriteErrors < 0 ? "—" : s.WriteErrors.ToString(CultureInfo.InvariantCulture))}",
             s.TemperatureC.ToString(CultureInfo.InvariantCulture) + "°C",
         }).ToList();
 

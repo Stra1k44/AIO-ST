@@ -1,6 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.Core.Models;
@@ -226,6 +230,83 @@ public partial class MonitoringViewModel : ObservableObject
 
     private static string MakeKey(SensorItem item)
         => $"{item.Hardware}||{item.Kind}||{item.Name}";
+
+    [RelayCommand]
+    private void ExportCsv()
+    {
+        try
+        {
+            IReadOnlyList<SensorSnapshot>? history = null;
+            try { history = _sensors.GetHistory(); } catch { history = null; }
+
+            if (history is null || history.Count == 0)
+            {
+                if (Sensors.Count == 0)
+                {
+                    Status = Loc.Instance["mon_export_empty"];
+                    return;
+                }
+
+                // No history yet: export the current readings as a single snapshot.
+                var snap = new SensorSnapshot { Time = DateTime.Now };
+                foreach (var r in Sensors)
+                {
+                    snap.Sensors.Add(new SensorItem
+                    {
+                        Hardware = r.Hardware,
+                        Name = r.Name,
+                        Unit = r.Unit,
+                        Kind = r.Kind,
+                        Value = r.Value,
+                        Min = r.Min,
+                        Max = r.Max
+                    });
+                }
+                history = new[] { snap };
+            }
+
+            var dir = StressLog.DirPath;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"sensors-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+
+            var sb = new StringBuilder();
+            sb.Append("Time;Hardware;Name;Value;Unit\r\n");
+
+            var inv = CultureInfo.InvariantCulture;
+            foreach (var snap in history)
+            {
+                if (snap?.Sensors is null) continue;
+                var time = snap.Time.ToString("yyyy-MM-dd HH:mm:ss", inv);
+                foreach (var s in snap.Sensors)
+                {
+                    if (s is null) continue;
+                    var v = s.Value;
+                    var valueText = double.IsNaN(v) || double.IsInfinity(v)
+                        ? string.Empty
+                        : v.ToString("0.###", inv);
+                    sb.Append(CsvField(time)).Append(';')
+                      .Append(CsvField(s.Hardware)).Append(';')
+                      .Append(CsvField(s.Name)).Append(';')
+                      .Append(CsvField(valueText)).Append(';')
+                      .Append(CsvField(s.Unit)).Append("\r\n");
+                }
+            }
+
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+            Status = string.Format(Loc.Instance["mon_export_saved"], path);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["mon_export_error"], ex.Message);
+        }
+    }
+
+    private static string CsvField(string? value)
+    {
+        var s = value ?? string.Empty;
+        if (s.IndexOfAny(new[] { ';', '"', '\n', '\r' }) < 0) return s;
+        return "\"" + s.Replace("\"", "\"\"") + "\"";
+    }
 
     public void Stop()
     {

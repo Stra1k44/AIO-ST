@@ -14,6 +14,23 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="{Binding [stress_settings], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <WrapPanel Margin="0,0,0,4">
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_profile], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="190" ItemsSource="{Binding Profiles}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedProfile, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_profile_name], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <TextBox Width="180" Text="{Binding ProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,10">
+                            <Button Content="{Binding [stress_profile_save], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding SaveProfileCommand}" Margin="0,0,8,0" />
+                            <Button Content="{Binding [stress_profile_delete], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding DeleteProfileCommand}" />
+                        </StackPanel>
+                    </WrapPanel>
                     <WrapPanel>
                         <StackPanel Margin="0,0,18,10">
                             <TextBlock Text="{Binding [stress_kind], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
@@ -24,11 +41,27 @@
                             <TextBlock Text="{Binding [stress_duration], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                             <ComboBox Width="130" ItemsSource="{Binding Durations}" DisplayMemberPath="Title"
                                       SelectedItem="{Binding SelectedDuration, Mode=TwoWay}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                                        Visibility="{Binding IsCustomDuration, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding [stress_custom_min], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox Width="56" Text="{Binding CustomMinutesText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="{Binding [stress_custom_sec], Source={x:Static loc:Loc.Instance}}"
+                                           Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                <TextBox Width="56" Text="{Binding CustomSecondsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
                         </StackPanel>
                         <StackPanel Margin="0,0,18,10">
                             <TextBlock Text="{Binding [stress_max_temp], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                             <TextBox Width="100" Text="{Binding MaxTempText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_max_gpu_temp], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <TextBox Width="100" Text="{Binding MaxGpuTempText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <CheckBox VerticalAlignment="Bottom" Margin="0,0,18,14"
+                                  Content="{Binding [stress_stop_on_error], Source={x:Static loc:Loc.Instance}}"
+                                  IsChecked="{Binding StopOnFirstError, Mode=TwoWay}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,10">
                             <Button Content="{Binding [common_start], Source={x:Static loc:Loc.Instance}}"
                                     Style="{StaticResource AccentButton}" Command="{Binding StartCommand}" Margin="0,0,8,0" MinWidth="96" />

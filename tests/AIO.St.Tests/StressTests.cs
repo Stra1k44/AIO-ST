@@ -63,6 +63,50 @@ public class StressTests
         Assert.Contains(StressKind.Memory, kinds);
         Assert.Contains(StressKind.Disk, kinds);
         Assert.Contains(StressKind.Network, kinds);
+        Assert.Contains(StressKind.Integer, kinds);
+        Assert.Contains(StressKind.Cache, kinds);
+    }
+
+    [Fact]
+    public void CpuIntegerStressEngine_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new CpuIntegerStressEngine();
+        Assert.Equal(StressKind.Integer, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.Integer,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Integer, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+    }
+
+    [Fact]
+    public void CpuCacheStressEngine_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new CpuCacheStressEngine();
+        Assert.Equal(StressKind.Cache, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.Cache,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Cache, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
     }
 
     [Fact]

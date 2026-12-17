@@ -30,9 +30,20 @@ internal static class BenchCommand
             what = "mem";
         }
 
-        if (what != "all" && what != "cpu" && what != "mem" && what != "disk" && what != "gpu")
+        if (what == "sha256")
         {
-            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk | gpu)" + Environment.NewLine + "Подсказка: aio-st help");
+            what = "sha";
+        }
+
+        if (what == "random")
+        {
+            what = "rand";
+        }
+
+        if (what != "all" && what != "cpu" && what != "mem" && what != "disk" && what != "gpu"
+            && what != "aes" && what != "sha" && what != "latency" && what != "rand")
+        {
+            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk | gpu | aes | sha | latency | rand | all)" + Environment.NewLine + "Подсказка: aio-st help");
         }
 
         var runner = new BenchmarkRunner();
@@ -52,6 +63,18 @@ internal static class BenchCommand
                 break;
             case "gpu":
                 results.Add(Safe(runner.RunGpu));
+                break;
+            case "aes":
+                results.Add(Safe(runner.RunAes));
+                break;
+            case "sha":
+                results.Add(Safe(runner.RunSha));
+                break;
+            case "latency":
+                results.Add(Safe(runner.RunMemoryLatency));
+                break;
+            case "rand":
+                results.Add(Safe(() => runner.RunDiskRandom()));
                 break;
             default:
                 try

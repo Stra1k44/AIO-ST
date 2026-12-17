@@ -25,23 +25,29 @@ public sealed class SmartRow
     public string WriteErrors { get; set; } = "";
     public string TemperatureC { get; set; } = "";
 
+    /// <summary>
+    /// Счётчики недоступны, только если нет никаких данных: температура 0,
+    /// износ 0 и часы работы не отданы (0 или -1). Если температура есть —
+    /// данные считаются доступными.
+    /// </summary>
     public static bool CountersUnavailable(SmartInfo s) =>
-        s.Wear == 0 && s.PowerOnHours == 0 && s.TemperatureC == 0;
+        s.TemperatureC == 0 && s.Wear == 0 && s.PowerOnHours <= 0;
 
     public static SmartRow From(SmartInfo s)
     {
         bool na = CountersUnavailable(s);
+        bool temp = s.TemperatureC > 0;
         return new SmartRow
         {
             Model = s.Model ?? "",
             MediaType = string.IsNullOrWhiteSpace(s.MediaType) ? "—" : s.MediaType,
             SizeGb = s.SizeGb > 0 ? s.SizeGb.ToString() : "—",
             Health = string.IsNullOrWhiteSpace(s.Health) ? "—" : s.Health,
-            PowerOnHours = na ? "н/д" : s.PowerOnHours.ToString(),
+            PowerOnHours = s.PowerOnHours < 0 ? "—" : na ? "н/д" : s.PowerOnHours.ToString(),
             Wear = na ? "н/д" : $"{s.Wear}%",
-            ReadErrors = na ? "н/д" : s.ReadErrors.ToString(),
-            WriteErrors = na ? "н/д" : s.WriteErrors.ToString(),
-            TemperatureC = na ? "н/д" : s.TemperatureC > 0 ? $"{s.TemperatureC} °C" : "—"
+            ReadErrors = s.ReadErrors < 0 ? "—" : na ? "н/д" : s.ReadErrors.ToString(),
+            WriteErrors = s.WriteErrors < 0 ? "—" : na ? "н/д" : s.WriteErrors.ToString(),
+            TemperatureC = temp ? $"{s.TemperatureC} °C" : na ? "н/д" : "—"
         };
     }
 }
@@ -123,6 +129,7 @@ public partial class DashboardViewModel : ObservableObject
             }
             HasSmart = SmartItems.Count > 0;
             SmartCountersUnavailable = anyUnavailable;
+            OnSmartAvailabilityChanged();
 
             var ev = await Task.Run(() =>
             {
@@ -188,6 +195,35 @@ public partial class DashboardViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>Текущий процесс запущен от администратора (UAC-повышен).</summary>
+    public static bool IsAdministrator
+    {
+        get
+        {
+            try
+            {
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                var principal = new System.Security.Principal.WindowsPrincipal(identity);
+                return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>Текст подсказки под таблицей SMART (разный для админа и обычного запуска).</summary>
+    public string SmartHint => IsAdministrator
+        ? "Счётчики SMART недоступны для этого диска: шина/драйвер не отдают данные (попробуйте CrystalDiskInfo или smartctl)."
+        : "Часть SMART-полей недоступна: запустите от имени администратора.";
+
+    /// <summary>Кнопку «Перезапустить от администратора» показываем только если мы не админ.</summary>
+    public bool ShowRestartAsAdmin => SmartCountersUnavailable && !IsAdministrator;
+
+    private void OnSmartAvailabilityChanged()
+    {
+        OnPropertyChanged(nameof(SmartHint));
+        OnPropertyChanged(nameof(ShowRestartAsAdmin));
     }
 
     [RelayCommand]

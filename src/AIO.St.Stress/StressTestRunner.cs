@@ -21,7 +21,8 @@ public sealed class StressTestRunner
     public static IReadOnlyList<StressKind> SupportedKinds { get; } = new[]
     {
         StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
-        StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram
+        StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram,
+        StressKind.Integer, StressKind.Cache
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -43,6 +44,7 @@ public sealed class StressTestRunner
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool stoppedByTemp = false;
+        bool stoppedByError = false;
 
         Task<StressResult> engineTask;
         try
@@ -71,7 +73,8 @@ public sealed class StressTestRunner
                 try
                 {
                     var v = ReadSensors(_sensors);
-                    if (v.CpuLoad <= 0 && cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power)
+                    if (v.CpuLoad <= 0 && cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power
+                            or StressKind.Integer or StressKind.Cache)
                         v.CpuLoad = 100.0; // CPU-bound engine: sensors unavailable -> engine drives all cores
                     double thr = Volatile.Read(ref latestThroughput);
                     var sample = new StressSample
@@ -89,12 +92,22 @@ public sealed class StressTestRunner
                     samples.Add(sample);
                     try { progress?.Report(sample); } catch { }
 
-                    if (cfg.MaxTemperatureC > 0)
+                    if (cfg.StopOnFirstError && engine is IStressErrorCounter ec && ec.ErrorCount > 0)
+                    {
+                        stoppedByError = true;
+                        try { linked.Cancel(); } catch { }
+                        break;
+                    }
+
+                    double tempLimit = cfg.Kind is StressKind.Gpu or StressKind.Vram or StressKind.Power
+                        ? (cfg.MaxGpuTemperatureC > 0 ? cfg.MaxGpuTemperatureC : cfg.MaxTemperatureC)
+                        : cfg.MaxTemperatureC;
+                    if (tempLimit > 0)
                     {
                         double monitored = cfg.Kind is StressKind.Gpu or StressKind.Vram
                             ? Math.Max(v.GpuTemp, v.CpuTemp)
                             : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
-                        if (monitored > cfg.MaxTemperatureC)
+                        if (monitored > tempLimit)
                         {
                             stoppedByTemp = true;
                             try { linked.Cancel(); } catch { }
@@ -159,6 +172,7 @@ public sealed class StressTestRunner
 
         int errors = engineResult.Errors;
         bool stopped = stoppedByTemp || engineResult.StoppedByTemperature;
+        if (cfg.StopOnFirstError && errors > 0) stoppedByError = true;
 
         TimeSpan duration = sw.Elapsed;
         if (duration <= TimeSpan.Zero) duration = engineResult.Duration;
@@ -172,7 +186,7 @@ public sealed class StressTestRunner
         try
         {
             return ResultBuilder.Build(cfg.Kind, duration, errors, samples, stopped, throughputAvg,
-                engineResult.ThroughputUnit ?? "", summaryOverride);
+                engineResult.ThroughputUnit ?? "", summaryOverride, stoppedByError);
         }
         catch (Exception ex)
         {
@@ -190,6 +204,8 @@ public sealed class StressTestRunner
         StressKind.Power => new PowerStressEngine(),
         StressKind.Network => new NetworkStressEngine(),
         StressKind.Vram => new VramStressEngine(),
+        StressKind.Integer => new CpuIntegerStressEngine(),
+        StressKind.Cache => new CpuCacheStressEngine(),
         _ => new CpuStressEngine()
     };
 

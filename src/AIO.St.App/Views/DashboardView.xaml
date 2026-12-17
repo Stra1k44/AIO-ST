@@ -175,9 +175,10 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center"
                                        Foreground="{StaticResource WarningBrush}"
-                                       Text="Часть SMART-полей недоступна: запустите от имени администратора" />
+                                       Text="{Binding SmartHint}" />
                             <Button Grid.Column="1" Content="Перезапустить от администратора" Margin="12,0,0,0"
-                                    Command="{Binding RestartAsAdminCommand}" />
+                                                                Visibility="{Binding ShowRestartAsAdmin, Converter={StaticResource BoolToVis}}"
+                                                                Command="{Binding RestartAsAdminCommand}" />
                         </Grid>
                     </Border>
                 </StackPanel>

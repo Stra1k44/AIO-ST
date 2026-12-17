@@ -43,6 +43,12 @@ internal static class StressCommand
             case "net":
                 kind = StressKind.Network;
                 return true;
+            case "integer":
+                kind = StressKind.Integer;
+                return true;
+            case "cache":
+                kind = StressKind.Cache;
+                return true;
             default:
                 kind = StressKind.Cpu;
                 return false;
@@ -83,7 +89,7 @@ internal static class StressCommand
         var kindText = map.GetString("kind") ?? "cpu";
         if (!TryParseKind(kindText, out var kind))
         {
-            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network)");
+            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache)");
         }
 
         var seconds = map.GetDouble("seconds", 0.5, 86400) ?? 60;
@@ -234,6 +240,8 @@ internal static class StressCommand
         StressKind.Disk => "диск",
         StressKind.Power => "питание (CPU + диск + GPU)",
         StressKind.Network => "сеть",
+        StressKind.Integer => "CPU Integer (целочисленный SIMD)",
+        StressKind.Cache => "CPU Cache (L1/L2)",
         _ => kind.ToString(),
     };
 

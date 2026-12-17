@@ -135,6 +135,8 @@ internal static class ResultBuilder
         StressKind.Power => "Power",
         StressKind.Network => "Network",
         StressKind.Vram => "VRAM",
+        StressKind.Integer => "CPU Integer",
+        StressKind.Cache => "CPU Cache",
         _ => kind.ToString()
     };
 
@@ -153,7 +155,8 @@ internal static class ResultBuilder
 
     public static StressResult Build(
         StressKind kind, TimeSpan duration, int errors, List<StressSample> samples,
-        bool stoppedByTemp, double throughputAvg, string throughputUnit, string? summaryOverride = null)
+        bool stoppedByTemp, double throughputAvg, string throughputUnit, string? summaryOverride = null,
+        bool stoppedByError = false)
     {
         samples ??= new List<StressSample>();
         double minT = double.MaxValue, maxT = double.MinValue, sumT = 0; int nT = 0;
@@ -182,6 +185,7 @@ internal static class ResultBuilder
             Duration = duration,
             Errors = errors,
             StoppedByTemperature = stoppedByTemp,
+            StoppedByError = stoppedByError,
             MinTempC = nT > 0 ? minT : 0,
             MaxTempC = nT > 0 ? maxT : 0,
             AvgTempC = nT > 0 ? sumT / nT : 0,
@@ -198,13 +202,14 @@ internal static class ResultBuilder
     public static string BuildSummary(StressKind kind, StressResult r)
     {
         var parts = new List<string>(4);
-        if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power)
+        if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power or StressKind.Integer or StressKind.Cache)
             parts.Add($"{r.AvgCpuLoadPct:0}% load");
         if (r.AvgTempC > 0) parts.Add($"{r.AvgTempC:0.0}\u00B0C avg");
         if (!string.IsNullOrEmpty(r.ThroughputUnit) && r.ThroughputAvg > 0)
             parts.Add($"{r.ThroughputAvg:0.0} {r.ThroughputUnit}");
         parts.Add($"{r.Errors} errors");
         if (r.StoppedByTemperature) parts.Add("stopped by temperature");
+        if (r.StoppedByError) parts.Add("stopped by errors");
         return $"{KindLabel(kind)}: {string.Join(", ", parts)}";
     }
 }

@@ -108,7 +108,9 @@ internal static class Program
                                           собрать отчёт (Hardware, SMART, Events, Stress);
                                           формат: --format или по расширению (.md/.json/.html);
                                           --ai — алиас --format md (отчёт для ИИ)
-  bench [--what cpu|mem|disk|gpu]         бенчмарки (по умолчанию все)
+  bench [--what cpu|mem|disk|gpu|aes|sha|latency|rand|all]
+                                          бенчмарки (по умолчанию все):
+                                          cpu, mem, disk, gpu, aes, sha, latency, rand
   help                                    эта справка
 
 Коды возврата: 0 — успех, 1 — ошибка аргументов, 2 — ошибка выполнения.");

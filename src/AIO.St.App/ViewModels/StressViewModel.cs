@@ -1,7 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -25,8 +30,43 @@ public partial class KindOption : ObservableObject
 public partial class DurationOption : ObservableObject
 {
     public int Minutes { get; }
+    public bool IsCustom { get; }
     [ObservableProperty] private string _title;
-    public DurationOption(int minutes, string title) { Minutes = minutes; _title = title; }
+    public DurationOption(int minutes, string title, bool isCustom = false)
+    {
+        Minutes = minutes;
+        IsCustom = isCustom;
+        _title = title;
+    }
+    public int TotalSeconds => Minutes * 60;
+    public override string ToString() => Title;
+}
+
+/// <summary>JSON format of a stress profile: { name, kind, durationSec, maxTempC, maxGpuTempC, threads, stopOnFirstError }.</summary>
+public sealed class StressProfileData
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
+    [JsonPropertyName("kind")] public string Kind { get; set; } = "Cpu";
+    [JsonPropertyName("durationSec")] public int DurationSec { get; set; } = 900;
+    [JsonPropertyName("maxTempC")] public double MaxTempC { get; set; } = 90;
+    [JsonPropertyName("maxGpuTempC")] public double MaxGpuTempC { get; set; }
+    [JsonPropertyName("threads")] public int Threads { get; set; }
+    [JsonPropertyName("stopOnFirstError")] public bool StopOnFirstError { get; set; }
+}
+
+public partial class ProfileOption : ObservableObject
+{
+    public string Name { get; }
+    public bool IsBuiltIn { get; }
+    public StressProfileData? Data { get; }
+    [ObservableProperty] private string _title;
+    public ProfileOption(string name, string title, bool isBuiltIn, StressProfileData? data)
+    {
+        Name = name;
+        _title = title;
+        IsBuiltIn = isBuiltIn;
+        Data = data;
+    }
     public override string ToString() => Title;
 }
 
@@ -57,13 +97,25 @@ public partial class StressViewModel : ObservableObject
 
     public ObservableCollection<KindOption> Kinds { get; } = new();
     public ObservableCollection<DurationOption> Durations { get; } = new();
+    public ObservableCollection<ProfileOption> Profiles { get; } = new();
     public ObservableCollection<ChartSeriesOption> SeriesOptions { get; } = new();
     public ObservableCollection<string> Logs { get; } = new();
 
     [ObservableProperty] private KindOption? _selectedKind;
     [ObservableProperty] private DurationOption? _selectedDuration;
+    [ObservableProperty] private ProfileOption? _selectedProfile;
     [ObservableProperty] private ChartSeriesOption? _selectedSeries;
     [ObservableProperty] private string _maxTempText = "90";
+    [ObservableProperty] private string _maxGpuTempText = "0";
+    [ObservableProperty] private bool _stopOnFirstError;
+    [ObservableProperty] private string _profileName = string.Empty;
+    [ObservableProperty] private bool _isCustomDuration;
+    [ObservableProperty] private string _customMinutesText = "1";
+    [ObservableProperty] private string _customSecondsText = "0";
+
+    private int _threads;
+    private bool _suppressProfileApply;
+    private double _runTotalSeconds = 900;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
@@ -218,6 +270,7 @@ public partial class StressViewModel : ObservableObject
     private void BuildOptions()
     {
         var prevKind = SelectedKind?.Kind ?? StressKind.Cpu;
+        var prevCustom = SelectedDuration?.IsCustom == true;
         var prevDuration = SelectedDuration?.Minutes ?? 15;
         var prevSeries = SelectedSeries?.Key ?? "both";
 
@@ -236,7 +289,12 @@ public partial class StressViewModel : ObservableObject
         Durations.Clear();
         foreach (var m in new[] { 15, 30, 60, 120 })
             Durations.Add(new DurationOption(m, $"{m} {Loc.Instance["stress_minutes"]}"));
-        SelectedDuration = Durations.FirstOrDefault(x => x.Minutes == prevDuration) ?? Durations.FirstOrDefault();
+        Durations.Add(new DurationOption(0, Loc.Instance["stress_custom_duration"], true));
+        SelectedDuration = prevCustom
+            ? Durations.FirstOrDefault(x => x.IsCustom) ?? Durations.FirstOrDefault()
+            : Durations.FirstOrDefault(x => !x.IsCustom && x.Minutes == prevDuration) ?? Durations.FirstOrDefault();
+
+        BuildProfiles();
 
         SeriesOptions.Clear();
         SeriesOptions.Add(new ChartSeriesOption("both", Loc.Instance["stress_series_both"]));
@@ -250,9 +308,318 @@ public partial class StressViewModel : ObservableObject
         if (_lastResult is not null) ApplySummary(_lastResult);
     }
 
+    partial void OnSelectedDurationChanged(DurationOption? value)
+    {
+        IsCustomDuration = value?.IsCustom == true;
+    }
+
     partial void OnSelectedSeriesChanged(ChartSeriesOption? value)
     {
         ChartUpdated?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ profiles
+
+    private static readonly JsonSerializerOptions ProfileJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static string ProfilesDir
+    {
+        get
+        {
+            try
+            {
+                var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                if (string.IsNullOrWhiteSpace(docs))
+                    docs = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                return Path.Combine(docs, "AIO-ST", "profiles");
+            }
+            catch
+            {
+                return Path.Combine(Environment.CurrentDirectory, "profiles");
+            }
+        }
+    }
+
+    private static string SafeFileName(string? name)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return string.Empty;
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(trimmed.Length);
+        foreach (var ch in trimmed)
+            sb.Append(Array.IndexOf(invalid, ch) >= 0 ? '_' : ch);
+        var result = sb.ToString().Trim().TrimEnd('.');
+        if (result.Length > 64) result = result[..64].Trim();
+        return result;
+    }
+
+    private void BuildProfiles(string? selectName = null)
+    {
+        var prevName = selectName ?? SelectedProfile?.Name;
+        var autoSelect = false;
+        _suppressProfileApply = true;
+        try
+        {
+            Profiles.Clear();
+            AddBuiltinProfile("quick", "Cpu", 300, 90, 0);
+            AddBuiltinProfile("full", "CpuRam", 1800, 90, 0);
+            AddBuiltinProfile("stability", "CpuRam", 3600, 90, 0);
+            AddBuiltinProfile("network", "Network", 600, 0, 0);
+            AddBuiltinProfile("gpu", "Gpu", 900, 85, 0);
+            foreach (var p in LoadSavedProfiles())
+                Profiles.Add(new ProfileOption(p.Name, p.Name, false, p));
+
+            if (!string.IsNullOrEmpty(prevName))
+                SelectedProfile = Profiles.FirstOrDefault(x => string.Equals(x.Name, prevName, StringComparison.OrdinalIgnoreCase));
+            if (SelectedProfile is null)
+            {
+                SelectedProfile = Profiles.FirstOrDefault();
+                autoSelect = true;
+            }
+        }
+        finally
+        {
+            _suppressProfileApply = false;
+        }
+
+        if (autoSelect && SelectedProfile?.Data is not null)
+            ApplyProfile(SelectedProfile.Data, SelectedProfile.Title);
+    }
+
+    private void AddBuiltinProfile(string id, string kind, int durationSec, double maxTempC, double maxGpuTempC)
+    {
+        var key = "profile_" + id;
+        var title = Loc.Instance[key];
+        var data = new StressProfileData
+        {
+            Name = title,
+            Kind = kind,
+            DurationSec = durationSec,
+            MaxTempC = maxTempC,
+            MaxGpuTempC = maxGpuTempC,
+            Threads = 0,
+            StopOnFirstError = false
+        };
+        Profiles.Add(new ProfileOption("builtin:" + id, title, true, data));
+    }
+
+    private static List<StressProfileData> LoadSavedProfiles()
+    {
+        var list = new List<StressProfileData>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var dir = ProfilesDir;
+            if (!Directory.Exists(dir)) return list;
+            foreach (var file in Directory.GetFiles(dir, "*.json"))
+            {
+                try
+                {
+                    var data = JsonSerializer.Deserialize<StressProfileData>(File.ReadAllText(file), ProfileJsonOptions);
+                    if (data is null) continue;
+                    if (string.IsNullOrWhiteSpace(data.Name)) data.Name = Path.GetFileNameWithoutExtension(file);
+                    data.Name = data.Name.Trim();
+                    if (string.IsNullOrWhiteSpace(data.Kind)) data.Kind = "Cpu";
+                    if (data.DurationSec < 1) data.DurationSec = 900;
+                    if (!seen.Add(data.Name)) continue;
+                    list.Add(data);
+                }
+                catch { /* skip malformed profile */ }
+            }
+        }
+        catch { /* ignore: no profiles dir */ }
+        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        return list;
+    }
+
+    partial void OnSelectedProfileChanged(ProfileOption? value)
+    {
+        if (_suppressProfileApply || value?.Data is null) return;
+        ApplyProfile(value.Data, value.Title);
+    }
+
+    private void ApplyProfile(StressProfileData p, string displayName)
+    {
+        try
+        {
+            if (Enum.TryParse<StressKind>(p.Kind, ignoreCase: true, out var kind)
+                && Enum.IsDefined(typeof(StressKind), kind))
+            {
+                var opt = Kinds.FirstOrDefault(k => k.Kind == kind);
+                if (opt is not null) SelectedKind = opt;
+                else Status = string.Format(Loc.Instance["stress_profile_unknown_kind"], p.Kind);
+            }
+            else
+            {
+                Status = string.Format(Loc.Instance["stress_profile_unknown_kind"], p.Kind);
+            }
+
+            int sec = Math.Clamp(p.DurationSec, 1, 86400);
+            var preset = Durations.FirstOrDefault(d => !d.IsCustom && d.TotalSeconds == sec);
+            if (preset is not null)
+            {
+                SelectedDuration = preset;
+            }
+            else
+            {
+                CustomMinutesText = (sec / 60).ToString(CultureInfo.InvariantCulture);
+                CustomSecondsText = (sec % 60).ToString(CultureInfo.InvariantCulture);
+                var custom = Durations.FirstOrDefault(d => d.IsCustom);
+                if (custom is not null) SelectedDuration = custom;
+            }
+
+            MaxTempText = p.MaxTempC.ToString("0.##", CultureInfo.InvariantCulture);
+            MaxGpuTempText = p.MaxGpuTempC.ToString("0.##", CultureInfo.InvariantCulture);
+            StopOnFirstError = p.StopOnFirstError;
+            _threads = p.Threads < 0 ? 0 : p.Threads;
+            ProfileName = displayName;
+        }
+        catch { /* ignore broken profile fields */ }
+    }
+
+    private bool TryResolveDurationSeconds(out int seconds)
+    {
+        seconds = 0;
+        if (SelectedDuration is { IsCustom: false })
+        {
+            seconds = SelectedDuration.TotalSeconds;
+            return seconds is >= 1 and <= 86400;
+        }
+
+        var minText = (CustomMinutesText ?? string.Empty).Trim();
+        var secText = (CustomSecondsText ?? string.Empty).Trim();
+        int min = 0, sec = 0;
+        if (minText.Length > 0 && !int.TryParse(minText, NumberStyles.Integer, CultureInfo.InvariantCulture, out min)) return false;
+        if (secText.Length > 0 && !int.TryParse(secText, NumberStyles.Integer, CultureInfo.InvariantCulture, out sec)) return false;
+        if (min < 0 || sec < 0) return false;
+        long total = (long)min * 60 + sec;
+        if (total < 1 || total > 86400) return false;
+        seconds = (int)total;
+        return true;
+    }
+
+    private static string FormatDuration(int seconds)
+    {
+        int m = seconds / 60;
+        int s = seconds % 60;
+        if (s == 0) return $"{m} {Loc.Instance["stress_minutes"]}";
+        if (m == 0) return string.Format(Loc.Instance["stress_sec_fmt"], s);
+        return string.Format(Loc.Instance["stress_min_sec_fmt"], m, s);
+    }
+
+    private static bool TryParseLimit(string? text, out double value, bool allowEmpty)
+    {
+        value = 0;
+        var raw = (text ?? string.Empty).Trim().Replace(',', '.');
+        if (raw.Length == 0) return allowEmpty;
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) return false;
+        if (double.IsNaN(value) || double.IsInfinity(value) || value < 0) return false;
+        return true;
+    }
+
+    [RelayCommand]
+    private void SaveProfile()
+    {
+        try
+        {
+            var name = (ProfileName ?? string.Empty).Trim();
+            var safe = SafeFileName(name);
+            if (name.Length == 0 || safe.Length == 0)
+            {
+                Status = Loc.Instance["stress_profile_name_required"];
+                return;
+            }
+            if (!TryResolveDurationSeconds(out var sec))
+            {
+                Status = Loc.Instance["stress_bad_duration"];
+                return;
+            }
+            if (!TryParseLimit(MaxTempText, out var maxTemp, allowEmpty: false))
+            {
+                Status = Loc.Instance["stress_no_temp"];
+                return;
+            }
+            if (!TryParseLimit(MaxGpuTempText, out var maxGpu, allowEmpty: true))
+            {
+                Status = Loc.Instance["stress_bad_gpu_temp"];
+                return;
+            }
+
+            var data = new StressProfileData
+            {
+                Name = name,
+                Kind = (SelectedKind?.Kind ?? StressKind.Cpu).ToString(),
+                DurationSec = sec,
+                MaxTempC = maxTemp,
+                MaxGpuTempC = maxGpu,
+                Threads = _threads,
+                StopOnFirstError = StopOnFirstError
+            };
+
+            var dir = ProfilesDir;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, safe + ".json");
+            File.WriteAllText(path, JsonSerializer.Serialize(data, ProfileJsonOptions), new UTF8Encoding(false));
+
+            var current = name;
+            BuildProfiles(current);
+            if (SelectedProfile is null)
+            {
+                _suppressProfileApply = true;
+                SelectedProfile = Profiles.FirstOrDefault(x => !x.IsBuiltIn && string.Equals(x.Name, current, StringComparison.OrdinalIgnoreCase));
+                _suppressProfileApply = false;
+            }
+            Status = string.Format(Loc.Instance["stress_profile_saved"], name);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["stress_profile_error"], ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteProfile()
+    {
+        try
+        {
+            var sel = SelectedProfile;
+            if (sel is null) return;
+            if (sel.IsBuiltIn)
+            {
+                Status = Loc.Instance["stress_profile_builtin_no_delete"];
+                return;
+            }
+
+            var dir = ProfilesDir;
+            var path = Path.Combine(dir, SafeFileName(sel.Name) + ".json");
+            if (!File.Exists(path))
+            {
+                Status = string.Format(Loc.Instance["stress_profile_error"], sel.Name);
+                return;
+            }
+
+            var deleted = sel.Name;
+            File.Delete(path);
+            BuildProfiles(string.Empty);
+            if (SelectedProfile is null)
+            {
+                _suppressProfileApply = true;
+                SelectedProfile = Profiles.FirstOrDefault();
+                _suppressProfileApply = false;
+            }
+            Status = string.Format(Loc.Instance["stress_profile_deleted"], deleted);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["stress_profile_error"], ex.Message);
+        }
     }
 
     private bool CanStart() => !IsRunning;
@@ -263,33 +630,50 @@ public partial class StressViewModel : ObservableObject
     {
         if (IsRunning) return;
 
-        var raw = (MaxTempText ?? string.Empty).Trim().Replace(',', '.');
-        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var maxTemp) || maxTemp <= 0)
+        if (!TryResolveDurationSeconds(out var durationSec))
+        {
+            Status = Loc.Instance["stress_bad_duration"];
+            return;
+        }
+
+        if (!TryParseLimit(MaxTempText, out var maxTemp, allowEmpty: false))
         {
             Status = Loc.Instance["stress_no_temp"];
             return;
         }
 
+        if (!TryParseLimit(MaxGpuTempText, out var maxGpuTemp, allowEmpty: true))
+        {
+            Status = Loc.Instance["stress_bad_gpu_temp"];
+            return;
+        }
+
         var kind = SelectedKind ?? new KindOption(StressKind.Cpu, "CPU");
-        var minutes = SelectedDuration?.Minutes ?? 15;
 
         _tempCpu.Clear(); _tempGpu.Clear(); _loadCpu.Clear(); _loadGpu.Clear(); _clockCpu.Clear();
         ChartUpdated?.Invoke();
         Progress = 0;
         ResetCurrent();
+        _runTotalSeconds = durationSec;
 
         var config = new StressConfig
         {
             Kind = kind.Kind,
-            Duration = TimeSpan.FromMinutes(minutes),
-            MaxTemperatureC = maxTemp
+            Duration = TimeSpan.FromSeconds(durationSec),
+            MaxTemperatureC = maxTemp,
+            MaxGpuTemperatureC = maxGpuTemp,
+            StopOnFirstError = StopOnFirstError,
+            Threads = _threads
         };
 
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         IsRunning = true;
         Status = Loc.Instance["stress_running"];
-        AddLog(string.Format(Loc.Instance["stress_started"], kind.Title, minutes, maxTemp));
+        var tempText = maxTemp > 0
+            ? maxTemp.ToString("0.#", CultureInfo.CurrentCulture) + " °C"
+            : Loc.Instance["stress_no_limit"];
+        AddLog(string.Format(Loc.Instance["stress_started_fmt"], kind.Title, FormatDuration(durationSec), tempText));
 
         try
         {
@@ -304,6 +688,8 @@ public partial class StressViewModel : ObservableObject
                 AddLog(summary);
                 if (result.StoppedByTemperature)
                     AddLog(Loc.Instance["stress_temp_stop"]);
+                if (result.StoppedByError)
+                    AddLog(Loc.Instance["stress_error_stop"]);
                 _lastResult = result;
                 ApplySummary(result);
                 AddLog($"{Loc.Instance["stress_summary"]}: {VerdictText}");
@@ -466,7 +852,8 @@ public partial class StressViewModel : ObservableObject
         AddPoint(_loadGpu, s.GpuLoadPct);
         AddPoint(_clockCpu, s.CpuClockMhz);
 
-        var totalSec = (SelectedDuration?.Minutes ?? 15) * 60.0;
+        var totalSec = _runTotalSeconds;
+        if (totalSec <= 0 && SelectedDuration is { IsCustom: false }) totalSec = SelectedDuration.TotalSeconds;
         if (totalSec > 0 && s.Seconds >= 0)
             Progress = Math.Clamp(s.Seconds / totalSec * 100.0, 0, 100);
 

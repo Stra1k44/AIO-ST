@@ -1,6 +1,6 @@
 namespace AIO.St.Stress.Models;
 
-public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network, Vram }
+public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network, Vram, Integer, Cache }
 
 public enum CpuInstructionSet { Auto, Sse2, Avx, Avx2, Fma }
 
@@ -14,6 +14,8 @@ public sealed class StressConfig
     public double MemoryPercent = 50;             // для Memory/CpuRam
     public string DiskPath = "";                  // пусто = диск системного каталога
     public string NetworkHost = "8.8.8.8";
+    public bool StopOnFirstError = false;         // остановить тест при первой ошибке движка
+    public double MaxGpuTemperatureC = 0;         // 0 = не задано -> для GPU-тестов берётся MaxTemperatureC
 }
 
 public sealed class StressSample
@@ -34,7 +36,15 @@ public sealed class StressResult
     public string ThroughputUnit = "";            // "MB/s" | "Mbps" | ""
     public List<StressSample> Samples = new();
     public bool StoppedByTemperature;
+    public bool StoppedByError;
     public string Summary = "";
+}
+
+/// <summary>Необязательный интерфейс движка: позволяет раннеру видеть ошибки во время выполнения
+/// (для StressConfig.StopOnFirstError).</summary>
+public interface IStressErrorCounter
+{
+    int ErrorCount { get; }
 }
 
 public sealed class BenchmarkResult
