@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Windows.Media;
 using System.Windows.Threading;
+using AIO.St.App.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
@@ -24,6 +26,8 @@ public partial class SensorRow : ObservableObject
     [ObservableProperty] private double _min;
     [ObservableProperty] private double _max;
 
+    public string Label => $"{Hardware} · {Name} ({Unit})".Trim();
+
     public SensorRow(string key, SensorItem item)
     {
         Key = key;
@@ -44,34 +48,94 @@ public partial class SensorRow : ObservableObject
     }
 }
 
+public partial class ChartSlot : ObservableObject
+{
+    public List<double> Values { get; } = new();
+
+    [ObservableProperty] private SensorRow? _selectedSensor;
+    [ObservableProperty] private IReadOnlyList<ChartSeries> _series = Array.Empty<ChartSeries>();
+    [ObservableProperty] private double _chartHeight = 150;
+    [ObservableProperty] private bool _isExpanded;
+
+    partial void OnSelectedSensorChanged(SensorRow? value)
+    {
+        // A new sensor starts from a clean chart.
+        Values.Clear();
+        RebuildSeries();
+    }
+
+    [RelayCommand]
+    private void ToggleExpand()
+    {
+        IsExpanded = !IsExpanded;
+        ChartHeight = IsExpanded ? 340 : 150;
+    }
+
+    public void RebuildSeries()
+    {
+        var sel = SelectedSensor;
+        if (sel is null)
+        {
+            Series = Array.Empty<ChartSeries>();
+            return;
+        }
+
+        var copy = new List<double>(Values);
+        Series = new[]
+        {
+            new ChartSeries
+            {
+                Name = $"{sel.Hardware} · {sel.Name} ({sel.Unit})".Trim(),
+                Color = ColorFor(sel.Kind),
+                Values = copy,
+                Kind = sel.Kind,
+                Unit = sel.Unit
+            }
+        };
+    }
+
+    private static Color ColorFor(SensorKind kind) => kind switch
+    {
+        SensorKind.Temperature => Color.FromRgb(0xF8, 0x51, 0x49),
+        SensorKind.Load => Color.FromRgb(0x4F, 0x8C, 0xFF),
+        SensorKind.Clock => Color.FromRgb(0xA3, 0x71, 0xF7),
+        SensorKind.Power => Color.FromRgb(0xD2, 0x99, 0x22),
+        SensorKind.Fan => Color.FromRgb(0x3F, 0xB9, 0x50),
+        SensorKind.Voltage => Color.FromRgb(0x39, 0xC5, 0xCF),
+        _ => Color.FromRgb(0x8B, 0x95, 0xA7)
+    };
+}
+
 public partial class MonitoringViewModel : ObservableObject
 {
     private readonly ISensorService _sensors;
     private readonly Dictionary<string, SensorRow> _map = new();
     private readonly DispatcherTimer _timer;
-    private readonly List<double> _chartValues = new();
     private bool _busy;
+    private bool _defaultsApplied;
     private int _intervalMs;
 
     private const int MaxChartPoints = 300;
+    private const int DefaultSlots = 4;
+    public const int MaxSlots = 10;
 
     public ObservableCollection<SensorRow> Sensors { get; } = new();
+    public ObservableCollection<ChartSlot> Slots { get; } = new();
 
-    [ObservableProperty] private SensorRow? _selectedSensor;
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private string _countText = string.Empty;
     [ObservableProperty] private bool _hasSensors;
 
     public event Action? ChartUpdated;
 
-    public IReadOnlyList<double> ChartValues => _chartValues;
-
-    public SensorKind SelectedKind => SelectedSensor?.Kind ?? SensorKind.Temperature;
-
     public MonitoringViewModel(ISensorService sensors)
     {
         _sensors = sensors;
         _intervalMs = Math.Clamp(AppSettings.PollIntervalMs, 250, 10000);
+
+        for (int i = 0; i < DefaultSlots; i++)
+            Slots.Add(NewSlot());
+
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(_intervalMs)
@@ -82,6 +146,7 @@ public partial class MonitoringViewModel : ObservableObject
         Loc.Instance.PropertyChanged += (_, _) =>
         {
             UpdateCountText();
+            OnPropertyChanged(nameof(SlotEmptyText));
             if (!HasSensors) Status = Loc.Instance["mon_no_sensors"];
         };
     }
@@ -126,18 +191,21 @@ public partial class MonitoringViewModel : ObservableObject
 
             if (all is not null) ApplyRows(all);
 
-            // Append current value of the selected sensor to the chart.
-            if (SelectedSensor is not null)
+            // Append the current value of each slot's sensor to its own series.
+            foreach (var slot in Slots)
             {
-                var key = SelectedSensor.Key;
-                if (_map.TryGetValue(key, out var row))
-                {
-                    _chartValues.Add(double.IsNaN(row.Value) ? 0 : row.Value);
-                    if (_chartValues.Count > MaxChartPoints)
-                        _chartValues.RemoveRange(0, _chartValues.Count - MaxChartPoints);
-                }
-                ChartUpdated?.Invoke();
+                var sel = slot.SelectedSensor;
+                if (sel is null) continue;
+
+                var row = _map.TryGetValue(sel.Key, out var current) ? current : sel;
+                var v = row.Value;
+                slot.Values.Add(double.IsNaN(v) || double.IsInfinity(v) ? 0 : v);
+                if (slot.Values.Count > MaxChartPoints)
+                    slot.Values.RemoveRange(0, slot.Values.Count - MaxChartPoints);
+                slot.RebuildSeries();
             }
+
+            ChartUpdated?.Invoke();
         }
         finally
         {
@@ -189,47 +257,61 @@ public partial class MonitoringViewModel : ObservableObject
 
         UpdateCountText();
 
-        if (SelectedSensor is null && Sensors.Count > 0)
-            SelectedSensor = Sensors.FirstOrDefault(r => r.Kind == SensorKind.Temperature) ?? Sensors[0];
+        if (!_defaultsApplied && Sensors.Count > 0)
+        {
+            _defaultsApplied = true;
+            ApplyDefaultSlots();
+        }
+    }
+
+    private void ApplyDefaultSlots()
+    {
+        if (Slots.Count < DefaultSlots) return;
+
+        Slots[0].SelectedSensor =
+            Sensors.FirstOrDefault(r => r.Kind == SensorKind.Temperature &&
+                                        r.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+            ?? Sensors.FirstOrDefault(r => r.Kind == SensorKind.Temperature);
+
+        Slots[1].SelectedSensor =
+            Sensors.FirstOrDefault(r => r.Kind == SensorKind.Load &&
+                                        r.Name.Contains("Total", StringComparison.OrdinalIgnoreCase))
+            ?? Sensors.FirstOrDefault(r => r.Kind == SensorKind.Load);
+
+        Slots[2].SelectedSensor = Sensors.FirstOrDefault(r => r.Kind == SensorKind.Voltage)
+                                   ?? Sensors.FirstOrDefault(r => r.Kind == SensorKind.Power);
+
+        Slots[3].SelectedSensor = Sensors.FirstOrDefault(r => r.Kind == SensorKind.Fan);
+    }
+
+    public string SlotEmptyText => Loc.Instance["mon_slot_empty"];
+
+    private ChartSlot NewSlot()
+    {
+        var slot = new ChartSlot();
+        slot.ChartHeight = 150;
+        return slot;
+    }
+
+    /// <summary>Adds another chart card on the right (up to MaxSlots).</summary>
+    [RelayCommand]
+    private void AddSlot()
+    {
+        if (Slots.Count >= MaxSlots) return;
+        Slots.Add(NewSlot());
+    }
+
+    /// <summary>Removes a chart card (at least one stays).</summary>
+    [RelayCommand]
+    private void RemoveSlot(ChartSlot? slot)
+    {
+        if (slot is null || Slots.Count <= 1) return;
+        Slots.Remove(slot);
     }
 
     private void UpdateCountText()
     {
         CountText = string.Format(Loc.Instance["mon_count"], Sensors.Count);
-    }
-
-    partial void OnSelectedSensorChanged(SensorRow? value)
-    {
-        RebuildChartFromHistory();
-        ChartUpdated?.Invoke();
-    }
-
-    private void RebuildChartFromHistory()
-    {
-        _chartValues.Clear();
-        var sel = SelectedSensor;
-        if (sel is null) return;
-
-        try
-        {
-            var history = _sensors.GetHistory();
-            if (history is null) return;
-            foreach (var snap in history)
-            {
-                if (snap?.Sensors is null) continue;
-                foreach (var s in snap.Sensors)
-                {
-                    if (MakeKey(s) == sel.Key)
-                    {
-                        _chartValues.Add(double.IsNaN(s.Value) ? 0 : s.Value);
-                        break;
-                    }
-                }
-            }
-            if (_chartValues.Count > MaxChartPoints)
-                _chartValues.RemoveRange(0, _chartValues.Count - MaxChartPoints);
-        }
-        catch { /* ignore */ }
     }
 
     private static string MakeKey(SensorItem item)

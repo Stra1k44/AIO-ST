@@ -52,6 +52,18 @@ internal static class StressCommand
             case "linpack":
                 kind = StressKind.Linpack;
                 return true;
+            case "gpuvariable":
+                kind = StressKind.GpuVariable;
+                return true;
+            case "gpuadaptive":
+                kind = StressKind.GpuAdaptive;
+                return true;
+            case "diskread":
+                kind = StressKind.DiskRead;
+                return true;
+            case "diskwrite":
+                kind = StressKind.DiskWrite;
+                return true;
             default:
                 kind = StressKind.Cpu;
                 return false;
@@ -92,7 +104,7 @@ internal static class StressCommand
         var kindText = map.GetString("kind") ?? "cpu";
         if (!TryParseKind(kindText, out var kind))
         {
-            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache | linpack)");
+            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive)");
         }
 
         var seconds = map.GetDouble("seconds", 0.5, 86400) ?? 60;
@@ -246,6 +258,10 @@ internal static class StressCommand
         StressKind.Integer => "CPU Integer (целочисленный SIMD)",
         StressKind.Cache => "CPU Cache (L1/L2)",
         StressKind.Linpack => "Linpack (LU-факторизация плотной матрицы)",
+        StressKind.GpuVariable => "GPU Variable (переменная нагрузка)",
+        StressKind.GpuAdaptive => "GPU Adaptive (цель ~60 FPS)",
+        StressKind.DiskRead => "диск (чтение)",
+        StressKind.DiskWrite => "диск (запись)",
         _ => kind.ToString(),
     };
 

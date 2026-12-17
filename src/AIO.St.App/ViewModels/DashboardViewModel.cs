@@ -63,6 +63,7 @@ public partial class DashboardViewModel : ObservableObject
 
     public ObservableCollection<SmartRow> SmartItems { get; } = new();
     public ObservableCollection<string> TopProviders { get; } = new();
+    public ObservableCollection<EventGroup> EventGroups { get; } = new();
     public ObservableCollection<EventItem> EventItems { get; } = new();
     public ObservableCollection<VerdictItem> VerdictItems { get; } = new();
 
@@ -78,6 +79,8 @@ public partial class DashboardViewModel : ObservableObject
 
     [ObservableProperty] private int _totalErrors;
     [ObservableProperty] private int _totalWarnings;
+    [ObservableProperty] private int _wheaErrors;
+    [ObservableProperty] private string _wheaErrorsText = string.Empty;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private bool _hasSmart;
@@ -126,6 +129,13 @@ public partial class DashboardViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(SmartHint));
         OnPropertyChanged(nameof(ShowRestartAsAdmin));
+        try { UpdateWheaText(); } catch { /* ignore */ }
+    }
+
+    private void UpdateWheaText()
+    {
+        string none = WheaErrors == 0 ? " (" + Loc.Instance["dash_events_whea_none"] + ")" : "";
+        WheaErrorsText = Loc.Instance["dash_events_whea"] + ": " + WheaErrors + none;
     }
 
     [RelayCommand]
@@ -162,14 +172,19 @@ public partial class DashboardViewModel : ObservableObject
             });
 
             TopProviders.Clear();
+            EventGroups.Clear();
             EventItems.Clear();
             TotalErrors = ev?.TotalErrors ?? 0;
             TotalWarnings = ev?.TotalWarnings ?? 0;
+            WheaErrors = ev?.WheaErrors ?? 0;
             if (ev?.TopProviders is not null)
                 foreach (var p in ev.TopProviders) TopProviders.Add(p);
+            if (ev?.Groups is not null)
+                foreach (var g in ev.Groups) if (g is not null) EventGroups.Add(g);
             if (ev?.Items is not null)
                 foreach (var i in ev.Items) EventItems.Add(i);
-            HasEvents = EventItems.Count > 0 || TopProviders.Count > 0;
+            UpdateWheaText();
+            HasEvents = EventItems.Count > 0 || TopProviders.Count > 0 || EventGroups.Count > 0 || WheaErrors > 0;
 
             var sensors = await Task.Run(() =>
             {

@@ -388,11 +388,39 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         var ev = data.Events ?? new EventSummary();
         sb.Append("<section class=\"card\" id=\"events\">\n<h2>Events</h2>\n");
 
+        sb.Append("<p>Аппаратные ошибки WHEA: <b>").Append(E(ev.WheaErrors.ToString(Inv))).Append("</b> ");
+        if (ev.WheaErrors > 0)
+            sb.Append("<span class=\"badge b-err\">WHEA</span>");
+        else
+            sb.Append("<span class=\"badge b-ok\">нет</span>");
+        sb.Append("</p>\n");
+
         sb.Append("<div class=\"stats\">");
         sb.Append("<div class=\"stat\"><div class=\"v\">").Append(E(ev.TotalErrors.ToString(Inv))).Append("</div><div class=\"l\">Errors</div></div>");
         sb.Append("<div class=\"stat\"><div class=\"v\">").Append(E(ev.TotalWarnings.ToString(Inv))).Append("</div><div class=\"l\">Warnings</div></div>");
         sb.Append("<div class=\"stat\"><div class=\"v\">").Append(E((ev.Items != null ? ev.Items.Count : 0).ToString(Inv))).Append("</div><div class=\"l\">Listed</div></div>");
         sb.Append("</div>\n");
+
+        sb.Append("<h3>Группы событий</h3>\n");
+        if (ev.Groups != null && ev.Groups.Count > 0)
+        {
+            sb.Append("<table>\n<thead><tr><th>Источник</th><th class=\"num\">Кол-во</th><th>Пояснение</th><th>Пример</th></tr></thead>\n<tbody>\n");
+            foreach (var g in ev.Groups)
+            {
+                if (g == null) continue;
+                sb.Append("<tr>");
+                sb.Append("<td>").Append(E(g.Provider)).Append("</td>");
+                sb.Append("<td class=\"num\">").Append(E(g.Count.ToString(Inv))).Append("</td>");
+                sb.Append("<td>").Append(E(g.Explanation)).Append("</td>");
+                sb.Append("<td class=\"msg mono\">").Append(E(g.Sample)).Append("</td>");
+                sb.Append("</tr>\n");
+            }
+            sb.Append("</tbody>\n</table>\n");
+        }
+        else
+        {
+            sb.Append("<p class=\"muted\">Групп событий нет.</p>\n");
+        }
 
         sb.Append("<h3>Top providers</h3>\n");
         if (ev.TopProviders != null && ev.TopProviders.Count > 0)

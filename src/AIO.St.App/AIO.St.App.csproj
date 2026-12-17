@@ -6,9 +6,12 @@
     <AssemblyName>AIO.St.App</AssemblyName>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\App.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.9.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\App.ico" />
+    <Resource Include="Assets\logo.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />

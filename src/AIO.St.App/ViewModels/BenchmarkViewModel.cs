@@ -21,10 +21,23 @@ public sealed class BenchmarkHistoryRow
     public string DeltaText { get; init; } = "—";
 }
 
+/// <summary>One selectable benchmark test on the page (checkbox).</summary>
+public partial class BenchmarkItemOption : ObservableObject
+{
+    public string Key { get; init; } = "";
+    public string Title { get; init; } = "";
+
+    [ObservableProperty]
+    private bool _isChecked = true;
+}
+
 public partial class BenchmarkViewModel : ObservableObject
 {
     public ObservableCollection<BenchmarkResult> Results { get; } = new();
     public ObservableCollection<BenchmarkHistoryRow> HistoryRows { get; } = new();
+
+    /// <summary>All individual tests that can be run separately; all checked by default.</summary>
+    public ObservableCollection<BenchmarkItemOption> BenchItems { get; } = new();
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunCommand))]
@@ -41,6 +54,8 @@ public partial class BenchmarkViewModel : ObservableObject
 
     public BenchmarkViewModel()
     {
+        foreach (var t in BenchmarkRunner.Catalog)
+            BenchItems.Add(new BenchmarkItemOption { Key = t.Key, Title = t.ShortTitle, IsChecked = true });
         SetStatus("common_ready");
         LoadLatestSaved();
         Loc.Instance.PropertyChanged += (_, _) => OnLanguageChanged();
@@ -78,6 +93,17 @@ public partial class BenchmarkViewModel : ObservableObject
     private async Task RunAsync()
     {
         if (IsRunning) return;
+
+        var keys = BenchItems.Where(b => b.IsChecked).Select(b => b.Key).ToList();
+        if (keys.Count == 0)
+        {
+            // Literal Russian text on purpose: no new localization keys (AppStrings is shared).
+            _statusKey = null;
+            _statusArgs = null;
+            Status = "Отметьте хотя бы один тест";
+            return;
+        }
+
         IsRunning = true;
         SetStatus("bench_running");
         Results.Clear();
@@ -85,7 +111,7 @@ public partial class BenchmarkViewModel : ObservableObject
         try
         {
             var progress = new Progress<string>(_ => { });
-            var list = await Task.Run(() => BenchmarkRunner.RunAll(progress));
+            var list = await Task.Run(() => BenchmarkRunner.RunSelected(keys, progress));
             foreach (var r in list) Results.Add(r);
             AppState.AddBenchmarks(list);
             UpdateHistoryAfterRun(list);

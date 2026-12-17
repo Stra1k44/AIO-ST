@@ -19,16 +19,7 @@
                         Grid.ColumnSpan="2"
                         IconSource="/Assets/App.ico"
                         ToolTipText="AIO-ST"
-                        TrayLeftMouseDown="OnTrayLeftMouseDown">
-            <tb:TaskbarIcon.ContextMenu>
-                <ContextMenu>
-                    <MenuItem Header="{Binding [tray_open], Source={x:Static loc:Loc.Instance}}" Click="OnTrayOpenClick" />
-                    <MenuItem Header="{Binding [tray_hide], Source={x:Static loc:Loc.Instance}}" Click="OnTrayHideClick" />
-                    <MenuItem Header="OSD" Click="OnTrayOsdClick" />
-                    <MenuItem Header="{Binding [tray_exit], Source={x:Static loc:Loc.Instance}}" Click="OnTrayExitClick" />
-                </ContextMenu>
-            </tb:TaskbarIcon.ContextMenu>
-        </tb:TaskbarIcon>
+                        TrayLeftMouseDown="OnTrayLeftMouseDown" />
 
         <!-- Left navigation -->
         <Border Grid.Column="0" Background="{StaticResource PanelBrush}"

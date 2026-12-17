@@ -21,6 +21,11 @@ public partial class ReportViewModel : ObservableObject
 
     public ObservableCollection<string> VerdictLines { get; } = new();
 
+    /// <summary>Raised when the user asks to run a stress test from the verdict (missing stress data).</summary>
+    public event Action? StressTestRequested;
+
+    [ObservableProperty] private bool _showStressButton;
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(BuildCommand))]
     [NotifyCanExecuteChangedFor(nameof(BuildAiReportCommand))]
@@ -108,12 +113,20 @@ public partial class ReportViewModel : ObservableObject
         {
             foreach (var v in data.VerdictDetails)
                 VerdictLines.Add(string.IsNullOrWhiteSpace(v.Detail) ? $"{v.Area}: {v.Title}" : $"{v.Area}: {v.Title} — {v.Detail}");
+
+            // No stress-test data in the verdict yet -> offer to run a test right away.
+            ShowStressButton = data.VerdictDetails.Any(v =>
+                v.Area == VerdictService.AreaStress && v.Status == VerdictStatus.Unknown.ToString());
         }
         else
         {
+            ShowStressButton = false;
             foreach (var v in data.Verdict) VerdictLines.Add(v);
         }
     }
+
+    [RelayCommand]
+    private void GoToStressTest() => StressTestRequested?.Invoke();
 
     [RelayCommand(CanExecute = nameof(CanBuild))]
     private async Task BuildAsync()

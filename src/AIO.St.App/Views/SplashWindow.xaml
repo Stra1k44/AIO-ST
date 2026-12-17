@@ -1,0 +1,60 @@
+<Window x:Class="AIO.St.App.Views.SplashWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AIO-ST" Width="580" Height="340"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
+        Topmost="True" WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <Storyboard x:Key="SplashStory">
+            <!-- Pulse line is drawn left-to-right together with the progress bar (4 s) -->
+            <RectAnimation Storyboard.TargetName="PulseClip" Storyboard.TargetProperty="Rect"
+                           From="0,0,0,64" To="0,0,430,64" Duration="0:0:4" FillBehavior="HoldEnd" />
+            <DoubleAnimation Storyboard.TargetName="PulseGlow" Storyboard.TargetProperty="Opacity"
+                             From="0.45" To="1" Duration="0:0:0.8" AutoReverse="True" RepeatBehavior="Forever" />
+        </Storyboard>
+    </Window.Resources>
+    <Border CornerRadius="16" Background="#14171C" BorderBrush="#2A313D" BorderThickness="1">
+        <Grid Margin="36,28,36,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Image Source="/Assets/logo.png" Width="64" Height="64" Margin="0,0,20,0"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       RenderOptions.EdgeMode="Unspecified" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontSize="32" FontWeight="SemiBold" Foreground="#E6E8EC">
+                        <Run Text="AIO" /><Run Text="·" Foreground="#4F8CFF" /><Run Text="ST" />
+                    </TextBlock>
+                    <TextBlock Text="All-in-One Stress Test" FontSize="13" Foreground="#8B95A7" Margin="0,2,0,0" />
+                </StackPanel>
+            </StackPanel>
+
+            <Canvas Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Width="430" Height="64" ClipToBounds="True">
+                <!-- dim full line (background), same sharp shape as the app icon -->
+                <Path Data="M0,34 L180,34 L192,22 L204,54 L216,8 L229,34 L430,34"
+                      Stroke="#2B3B57" StrokeThickness="2" StrokeLineJoin="Bevel" />
+                <!-- bright line revealed left-to-right by the animated clip -->
+                <Path x:Name="PulseGlow" Data="M0,34 L180,34 L192,22 L204,54 L216,8 L229,34 L430,34"
+                      Stroke="#4F8CFF" StrokeThickness="2.6" StrokeLineJoin="Bevel"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                    <Path.Clip>
+                        <RectangleGeometry x:Name="PulseClip" Rect="0,0,0,64" />
+                    </Path.Clip>
+                </Path>
+            </Canvas>
+
+            <Grid Grid.Row="2" Margin="0,0,0,10">
+                <TextBlock x:Name="StatusText" Text="Инициализация датчиков и оборудования…" Foreground="#8B95A7" FontSize="12" />
+                <TextBlock x:Name="VersionText" HorizontalAlignment="Right" Foreground="#5D6675" FontSize="12" />
+            </Grid>
+
+        </Grid>
+    </Border>
+</Window>

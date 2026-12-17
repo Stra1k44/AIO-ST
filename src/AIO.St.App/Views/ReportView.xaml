@@ -38,6 +38,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button Content="{Binding [report_stress_btn], Source={x:Static loc:Loc.Instance}}"
+                            Style="{StaticResource AccentButton}" Command="{Binding GoToStressTestCommand}"
+                            HorizontalAlignment="Left" Margin="0,12,0,0"
+                            Visibility="{Binding ShowStressButton, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
             </Border>
         </StackPanel>

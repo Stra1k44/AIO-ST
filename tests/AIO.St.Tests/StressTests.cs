@@ -66,6 +66,10 @@ public class StressTests
         Assert.Contains(StressKind.Integer, kinds);
         Assert.Contains(StressKind.Cache, kinds);
         Assert.Contains(StressKind.Linpack, kinds);
+        Assert.Contains(StressKind.GpuVariable, kinds);
+        Assert.Contains(StressKind.GpuAdaptive, kinds);
+        Assert.Contains(StressKind.DiskRead, kinds);
+        Assert.Contains(StressKind.DiskWrite, kinds);
     }
 
     [Fact]
@@ -152,6 +156,94 @@ public class StressTests
         Assert.True(result.Samples.Count >= 0);
         Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
             "GPU тест: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void GpuStressEngine_Variable_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new GpuStressEngine(GpuStressMode.Variable);
+        Assert.Equal(StressKind.GpuVariable, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.GpuVariable,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.GpuVariable, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
+            "GPU Variable: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void GpuStressEngine_Adaptive_Run_Two_Seconds_Produces_Clean_Result()
+    {
+        var engine = new GpuStressEngine(GpuStressMode.Adaptive);
+        Assert.Equal(StressKind.GpuAdaptive, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.GpuAdaptive,
+            Duration = TimeSpan.FromSeconds(2),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.GpuAdaptive, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
+            "GPU Adaptive: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void DiskStressEngine_Read_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new DiskStressEngine(DiskStressMode.Read);
+        Assert.Equal(StressKind.DiskRead, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.DiskRead,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.DiskRead, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+        Assert.True(result.ThroughputAvg >= 0, "ThroughputAvg должен быть >= 0");
+    }
+
+    [Fact]
+    public void DiskStressEngine_Write_Run_One_Second_Produces_Clean_Result()
+    {
+        var engine = new DiskStressEngine(DiskStressMode.Write);
+        Assert.Equal(StressKind.DiskWrite, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.DiskWrite,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.DiskWrite, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+        Assert.True(result.ThroughputAvg >= 0, "ThroughputAvg должен быть >= 0");
     }
 
     [Fact]

@@ -3,12 +3,22 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:AIO.St.App.Localization"
              xmlns:ctl="clr-namespace:AIO.St.App.Controls">
+    <UserControl.Resources>
+        <Style x:Key="MiniButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- Header -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <TextBlock Text="{Binding [mon_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H1}" Margin="0" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -21,16 +31,14 @@
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.4*" />
-                <ColumnDefinition Width="16" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="1.3*" MinWidth="320" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="*" MinWidth="300" />
             </Grid.ColumnDefinitions>
 
-            <!-- Sensors table -->
+            <!-- Sensors table (left) -->
             <Border Grid.Column="0" Style="{StaticResource Card}" Padding="10">
-                <DataGrid x:Name="SensorGrid" ItemsSource="{Binding Sensors}"
-                          SelectedItem="{Binding SelectedSensor, Mode=TwoWay}"
-                          SelectionChanged="SensorGrid_SelectionChanged">
+                <DataGrid x:Name="SensorGrid" ItemsSource="{Binding Sensors}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{Binding Hardware}" Width="1.1*" />
                         <DataGridTextColumn Binding="{Binding Name}" Width="1.6*" />
@@ -42,15 +50,68 @@
                 </DataGrid>
             </Border>
 
-            <!-- Chart -->
-            <Border Grid.Column="2" Style="{StaticResource Card}">
-                <StackPanel>
-                    <TextBlock Text="{Binding [mon_chart], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
-                    <TextBlock Text="{Binding SelectedSensor.Hardware}" Style="{StaticResource Muted}" />
-                    <TextBlock Text="{Binding SelectedSensor.Name}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,12" />
-                    <ctl:SimpleChart x:Name="Chart" Height="300" />
-                </StackPanel>
-            </Border>
+            <!-- Resizable divider -->
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="Transparent" ResizeBehavior="PreviousAndNext" Cursor="SizeWE" />
+
+            <!-- Charts panel (right, adaptive) -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding [mon_charts], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
+                    <Button Content="{Binding [mon_chart_add], Source={x:Static loc:Loc.Instance}}"
+                            Command="{Binding AddSlotCommand}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Padding="10,5" FontSize="12" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Slots}" Margin="0,0,4,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0"
+                                                      ItemsSource="{Binding DataContext.Sensors, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                      SelectedItem="{Binding SelectedSensor, Mode=TwoWay}"
+                                                      IsTextSearchEnabled="True" TextSearch.TextPath="Label">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                            <Button Grid.Column="1" Style="{StaticResource MiniButton}" Content="⤢"
+                                                    Command="{Binding ToggleExpandCommand}"
+                                                    ToolTip="{Binding [mon_chart_expand], Source={x:Static loc:Loc.Instance}}" />
+                                            <Button Grid.Column="2" Style="{StaticResource MiniButton}" Content="✕"
+                                                    Command="{Binding DataContext.RemoveSlotCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="{Binding [mon_chart_remove], Source={x:Static loc:Loc.Instance}}" />
+                                        </Grid>
+                                        <ctl:SimpleChart Grid.Row="1" Height="{Binding ChartHeight}" VerticalAlignment="Top"
+                                                         Series="{Binding Series}"
+                                                         EmptyText="{Binding DataContext.SlotEmptyText, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

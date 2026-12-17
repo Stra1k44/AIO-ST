@@ -1,45 +1,156 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using AIO.St.Stress.Models;
 
 namespace AIO.St.App.Services;
 
+/// <summary>Descriptor of one selectable benchmark test (key, short checkbox label, result name).</summary>
+public sealed record BenchmarkTestInfo(string Key, string ShortTitle, string ResultName);
+
 /// <summary>
-/// Simple self-contained benchmark suite: CPU (single/multi), memory copy, disk write/read.
-/// All measurements are best-effort and never throw.
+/// Simple self-contained benchmark suite: CPU (single/multi), memory copy/latency, disk write/read/4K,
+/// GPU (OpenGL), AES, SHA-256. All measurements are best-effort and never throw.
 /// </summary>
 public static class BenchmarkRunner
 {
+    /// <summary>Canonical order of all tests; RunAll runs every key in this order.</summary>
+    public static IReadOnlyList<BenchmarkTestInfo> Catalog { get; } = new[]
+    {
+        new BenchmarkTestInfo("cpu-single", "CPU Single", "CPU Single-Core"),
+        new BenchmarkTestInfo("cpu-multi", "CPU Multi", "CPU Multi-Core"),
+        new BenchmarkTestInfo("memory-copy", "Память", "Memory Copy"),
+        new BenchmarkTestInfo("disk-write", "Диск запись", "Disk Write (256 MB)"),
+        new BenchmarkTestInfo("disk-read", "Диск чтение", "Disk Read (256 MB)"),
+        new BenchmarkTestInfo("gpu", "GPU", "GPU (OpenGL)"),
+        new BenchmarkTestInfo("aes", "AES", "AES"),
+        new BenchmarkTestInfo("sha", "SHA-256", "SHA-256"),
+        new BenchmarkTestInfo("mem-latency", "Latency", "Memory Latency"),
+        new BenchmarkTestInfo("disk-random", "4K Random", "Disk 4K Random"),
+    };
+
     public static List<BenchmarkResult> RunAll(IProgress<string>? progress = null)
+        => RunSelected(Catalog.Select(c => c.Key), progress);
+
+    /// <summary>Runs only the tests whose keys are passed, in catalog order.</summary>
+    public static List<BenchmarkResult> RunSelected(IEnumerable<string> keys, IProgress<string>? progress = null)
     {
         var results = new List<BenchmarkResult>();
+        var want = new HashSet<string>(keys ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        if (want.Count == 0) return results;
 
-        progress?.Report("CPU single-core");
-        results.Add(Safe(() => CpuSingle(), "CPU Single-Core"));
+        var stress = new global::AIO.St.Stress.BenchmarkRunner();
 
-        progress?.Report("CPU multi-core");
-        results.Add(Safe(() => CpuMulti(), "CPU Multi-Core"));
+        string? diskPath = null;
+        bool diskPrepared = false;
+        bool diskWrote = false;
+        string? diskPrepareError = null;
 
-        progress?.Report("Memory");
-        results.Add(Safe(() => MemoryCopy(), "Memory Copy"));
+        bool TryPrepareDisk()
+        {
+            if (diskPrepared) return diskPrepareError is null;
+            diskPrepared = true;
+            try
+            {
+                var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aio-st-bench");
+                System.IO.Directory.CreateDirectory(dir);
+                diskPath = System.IO.Path.Combine(dir, "bench.bin");
+            }
+            catch (Exception ex)
+            {
+                diskPrepareError = ex.Message;
+            }
+            return diskPrepareError is null;
+        }
 
-        progress?.Report("GPU (OpenGL)");
-        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunGpu(), "GPU (OpenGL)"));
-
-        progress?.Report("AES");
-        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunAes(), "AES"));
-
-        progress?.Report("SHA-256");
-        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunSha(), "SHA-256"));
-
-        progress?.Report("Memory Latency");
-        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunMemoryLatency(), "Memory Latency"));
-
-        progress?.Report("Disk write/read");
-        results.AddRange(SafeDisk(progress));
-
-        progress?.Report("Disk 4K Random");
-        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunDiskRandom(), "Disk 4K Random"));
+        try
+        {
+            foreach (var test in Catalog)
+            {
+                if (!want.Contains(test.Key)) continue;
+                switch (test.Key)
+                {
+                    case "cpu-single":
+                        progress?.Report("CPU single-core");
+                        results.Add(Safe(() => CpuSingle(), test.ResultName));
+                        break;
+                    case "cpu-multi":
+                        progress?.Report("CPU multi-core");
+                        results.Add(Safe(() => CpuMulti(), test.ResultName));
+                        break;
+                    case "memory-copy":
+                        progress?.Report("Memory");
+                        results.Add(Safe(() => MemoryCopy(), test.ResultName));
+                        break;
+                    case "disk-write":
+                        if (!TryPrepareDisk())
+                            results.Add(ErrorResult(test.ResultName, diskPrepareError ?? "disk unavailable"));
+                        else
+                        {
+                            try
+                            {
+                                progress?.Report("Disk write");
+                                results.Add(DiskWrite(diskPath!));
+                                diskWrote = true;
+                            }
+                            catch (Exception ex)
+                            {
+                                results.Add(ErrorResult(test.ResultName, ex.Message));
+                            }
+                        }
+                        break;
+                    case "disk-read":
+                        progress?.Report("Disk read");
+                        if (!TryPrepareDisk())
+                            results.Add(ErrorResult(test.ResultName, diskPrepareError ?? "disk unavailable"));
+                        else
+                        {
+                            try
+                            {
+                                // Read-only selection: produce the test file silently first.
+                                if (!diskWrote)
+                                {
+                                    DiskWrite(diskPath!);
+                                    diskWrote = true;
+                                }
+                                results.Add(DiskRead(diskPath!));
+                            }
+                            catch (Exception ex)
+                            {
+                                results.Add(ErrorResult(test.ResultName, ex.Message));
+                            }
+                        }
+                        break;
+                    case "gpu":
+                        progress?.Report("GPU (OpenGL)");
+                        results.Add(Safe(() => stress.RunGpu(), test.ResultName));
+                        break;
+                    case "aes":
+                        progress?.Report("AES");
+                        results.Add(Safe(() => stress.RunAes(), test.ResultName));
+                        break;
+                    case "sha":
+                        progress?.Report("SHA-256");
+                        results.Add(Safe(() => stress.RunSha(), test.ResultName));
+                        break;
+                    case "mem-latency":
+                        progress?.Report("Memory Latency");
+                        results.Add(Safe(() => stress.RunMemoryLatency(), test.ResultName));
+                        break;
+                    case "disk-random":
+                        progress?.Report("Disk 4K Random");
+                        results.Add(Safe(() => stress.RunDiskRandom(), test.ResultName));
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (diskPath is not null && System.IO.File.Exists(diskPath))
+                    System.IO.File.Delete(diskPath);
+            }
+            catch { }
+        }
 
         return results;
     }
@@ -52,34 +163,12 @@ public static class BenchmarkRunner
         }
         catch (Exception ex)
         {
-            return new BenchmarkResult { Name = name, Score = 0, Unit = "", Details = "error: " + ex.Message };
+            return ErrorResult(name, ex.Message);
         }
     }
 
-    private static List<BenchmarkResult> SafeDisk(IProgress<string>? progress)
-    {
-        var list = new List<BenchmarkResult>();
-        string? path = null;
-        try
-        {
-            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aio-st-bench");
-            System.IO.Directory.CreateDirectory(dir);
-            path = System.IO.Path.Combine(dir, "bench.bin");
-            var r = DiskWrite(path);
-            list.Add(r);
-            progress?.Report("Disk read");
-            list.Add(DiskRead(path));
-        }
-        catch (Exception ex)
-        {
-            list.Add(new BenchmarkResult { Name = "Disk", Score = 0, Unit = "MB/s", Details = "error: " + ex.Message });
-        }
-        finally
-        {
-            try { if (path is not null && System.IO.File.Exists(path)) System.IO.File.Delete(path); } catch { }
-        }
-        return list;
-    }
+    private static BenchmarkResult ErrorResult(string name, string message) =>
+        new BenchmarkResult { Name = name, Score = 0, Unit = "", Details = "error: " + message };
 
     private static BenchmarkResult CpuSingle()
     {

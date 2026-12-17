@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
@@ -49,6 +51,9 @@ public partial class MainWindow : Window
         _trayTimer.Tick += OnTrayTimerTick;
         _trayTimer.Start();
         UpdateTrayTooltip();
+
+        // Native (Win32) tray context menu — same look as Windows 11 system menus.
+        TrayIcon.TrayRightMouseDown += OnTrayRightMouseDown;
 
         Closed += OnClosed;
     }
@@ -110,7 +115,9 @@ public partial class MainWindow : Window
         try { Hide(); } catch { }
     }
 
-    private void OnTrayOsdClick(object sender, RoutedEventArgs e)
+    private void OnTrayOsdClick(object sender, RoutedEventArgs e) => ToggleOsd();
+
+    private void ToggleOsd()
     {
         try
         {
@@ -130,6 +137,103 @@ public partial class MainWindow : Window
             }
         }
         catch { }
+    }
+
+    // ---------------------------------------------------------------- native tray menu & window theme
+
+    private const uint TPM_RETURNCMD = 0x0100;
+    private const uint TPM_RIGHTBUTTON = 0x0002;
+    private const uint TPM_NONOTIFY = 0x0080;
+    private const uint MF_STRING = 0x0000;
+    private const uint MF_SEPARATOR = 0x0800;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+
+    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(IntPtr hMenu, uint uFlags, UIntPtr uIDNewItem, string? lpNewItem);
+    [DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hwnd, IntPtr lptpm);
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr hMenu);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        try { ApplyWindowTheme(); } catch { }
+    }
+
+    /// <summary>Follow the Windows app theme: dark caption bar with the app palette when the system is dark.</summary>
+    private void ApplyWindowTheme()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        bool dark;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var v = key?.GetValue("AppsUseLightTheme");
+            dark = v is int i && i == 0;
+        }
+        catch { dark = false; }
+
+        int mode = dark ? 1 : 0;
+        int hr = DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 2004+, Win11) */, ref mode, sizeof(int));
+        if (hr != 0)
+            DwmSetWindowAttribute(hwnd, 19 /* same attribute, old id for Win10 1903/1909 */, ref mode, sizeof(int));
+        if (!dark) return;
+
+        // Caption/text/border colors are Windows 11 only — on Windows 10 these calls fail and are ignored
+        // (the dark caption still comes from DWMWA_USE_IMMERSIVE_DARK_MODE above).
+        int caption = 0x001C1714;  // COLORREF 0x00BBGGRR = #14171C
+        int text = 0x00ECE8E6;     // #E6E8EC
+        int border = 0x003D312A;   // #2A313D
+        DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, ref caption, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 36 /* DWMWA_TEXT_COLOR */, ref text, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref border, sizeof(int));
+    }
+
+    private void OnTrayRightMouseDown(object sender, RoutedEventArgs e)
+    {
+        try { ShowNativeTrayMenu(); } catch { }
+    }
+
+    private void ShowNativeTrayMenu()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !GetCursorPos(out POINT pt)) return;
+
+        IntPtr menu = CreatePopupMenu();
+        if (menu == IntPtr.Zero) return;
+        try
+        {
+            AppendMenu(menu, MF_STRING, (UIntPtr)1, Loc.Instance["tray_open"]);
+            AppendMenu(menu, MF_STRING, (UIntPtr)2, Loc.Instance["tray_hide"]);
+            AppendMenu(menu, MF_STRING, (UIntPtr)3, "OSD");
+            AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
+            AppendMenu(menu, MF_STRING, (UIntPtr)4, Loc.Instance["tray_exit"]);
+
+            SetForegroundWindow(hwnd);
+            uint cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.X, pt.Y, hwnd, IntPtr.Zero);
+            PostMessage(hwnd, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
+
+            switch (cmd)
+            {
+                case 1: ShowFromTray(); break;
+                case 2: try { Hide(); } catch { } break;
+                case 3: ToggleOsd(); break;
+                case 4: try { Close(); } catch { } break;
+            }
+        }
+        finally
+        {
+            DestroyMenu(menu);
+        }
     }
 
     private void OnTrayExitClick(object sender, RoutedEventArgs e)
@@ -153,6 +257,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        try { TrayIcon.TrayRightMouseDown -= OnTrayRightMouseDown; } catch { }
         try { _trayTimer.Stop(); } catch { }
         try { _trayTimer.Tick -= OnTrayTimerTick; } catch { }
         try { _alerts.Stop(); _alerts.Dispose(); } catch { }

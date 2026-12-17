@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пульс заставки — шаблон</title>
+<style>
+  html, body { margin: 0; background: #0c0e12; color: #e6e8ec; font-family: 'Segoe UI', Arial, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 16px 26px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: #8b95a7; font-size: 13px; margin: 0 0 12px; }
+  .card { background: #14171c; border: 1px solid #2a313d; border-radius: 16px; padding: 16px; }
+  canvas { width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  button { background: #1d222b; color: #e6e8ec; border: 1px solid #2a313d; border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  button.primary { background: #4f8cff; border-color: #4f8cff; color: #fff; }
+  button:hover { filter: brightness(1.12); }
+  code#path { display: block; background: #0f1217; border: 1px solid #2a313d; border-radius: 8px; padding: 10px 12px; margin-top: 10px; color: #9cc3ff; font-family: Consolas, monospace; font-size: 13px; word-break: break-all; white-space: pre-wrap; }
+  .hint { color: #8b95a7; font-size: 12.5px; margin-top: 8px; line-height: 1.5; }
+  .hint b { color: #c6cdd8; }
+  #msg { color: #3fb950; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Пульс заставки — интерактивный шаблон</h1>
+  <p class="sub">Канва 430×64 — как на заставке AIO-ST. Тащи узлы мышкой, чтобы задать форму линии.</p>
+  <div class="card">
+    <canvas id="c" width="1140" height="240"></canvas>
+    <div class="row">
+      <button class="primary" id="copy">Скопировать путь</button>
+      <button id="reset">Сбросить</button>
+      <span id="msg"></span>
+    </div>
+    <code id="path"></code>
+    <p class="hint"><b>Двойной клик</b> по полю — добавить точку, <b>правый клик</b> по узлу — удалить, тащить — мышкой (крайние точки держатся за края). Когда закончишь — нажми «Скопировать путь» и вставь в чат.</p>
+  </div>
+</div>
+<script>
+(function () {
+  var c = document.getElementById('c');
+  var ctx = c.getContext('2d');
+  var W = 430, H = 64;
+  var scale = 2.5;
+  var ox = (c.width - W * scale) / 2;
+  var oy = (c.height - H * scale) / 2;
+
+  var initial = [[0,34],[110,34],[160,17],[224,54],[284,6],[343,34],[430,34]];
+  var pts = [];
+  function reset() {
+    pts = initial.map(function (p) { return { x: p[0], y: p[1] }; });
+    draw();
+  }
+
+  var drag = null; // point object
+
+  function toCanvas(e) {
+    var r = c.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * c.width / r.width,
+      y: (e.clientY - r.top) * c.height / r.height
+    };
+  }
+  function toLogical(px, py) {
+    return { x: (px - ox) / scale, y: (py - oy) / scale };
+  }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  function findPoint(px, py, maxDist) {
+    var best = null, bd = maxDist;
+    for (var i = 0; i < pts.length; i++) {
+      var q = pts[i];
+      var qx = ox + q.x * scale, qy = oy + q.y * scale;
+      var d = Math.sqrt((qx - px) * (qx - px) + (qy - py) * (qy - py));
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, c.width, c.height);
+
+    // grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+    ctx.lineWidth = 1;
+    for (var gx = 0; gx <= W; gx += 20) {
+      var gxp = Math.round(ox + gx * scale) + 0.5;
+      ctx.beginPath(); ctx.moveTo(gxp, oy); ctx.lineTo(gxp, oy + H * scale); ctx.stroke();
+    }
+    for (var gy = 0; gy <= H; gy += 8) {
+      var gyp = Math.round(oy + gy * scale) + 0.5;
+      ctx.beginPath(); ctx.moveTo(ox, gyp); ctx.lineTo(ox + W * scale, gyp); ctx.stroke();
+    }
+
+    // dim background line
+    ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      var x = ox + p.x * scale, y = oy + p.y * scale;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#2b3b57';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'bevel';
+    ctx.stroke();
+
+    // bright line
+    ctx.beginPath();
+    for (var j = 0; j < pts.length; j++) {
+      var q = pts[j];
+      var qx = ox + q.x * scale, qy = oy + q.y * scale;
+      if (j === 0) ctx.moveTo(qx, qy); else ctx.lineTo(qx, qy);
+    }
+    ctx.strokeStyle = '#4f8cff';
+    ctx.lineWidth = 3.5;
+    ctx.lineJoin = 'bevel';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // handles
+    for (var k = 0; k < pts.length; k++) {
+      var pp = pts[k];
+      var hx = ox + pp.x * scale, hy = oy + pp.y * scale;
+      var active = drag === pp;
+      ctx.beginPath();
+      ctx.arc(hx, hy, active ? 9 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = active ? '#ffffff' : '#14171c';
+      ctx.fill();
+      ctx.strokeStyle = '#4f8cff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    // legend / labels
+    ctx.fillStyle = '#5d6675';
+    ctx.font = '12px Consolas, monospace';
+    ctx.fillText('y=0', 6, oy + 10);
+    ctx.fillText('y=64', 2, oy + H * scale);
+    ctx.fillText('x=0', ox - 6, oy + H * scale + 16);
+    ctx.fillText('x=430', ox + W * scale - 34, oy + H * scale + 16);
+
+    // path text
+    var s = pathString();
+    document.getElementById('path').textContent = 'Path Data:  ' + s;
+  }
+
+  function pathString() {
+    var s = '';
+    for (var i = 0; i < pts.length; i++) {
+      s += (i === 0 ? 'M' : ' L') + round(pts[i].x) + ',' + round(pts[i].y);
+    }
+    return s;
+  }
+  function round(v) { return Math.round(v * 10) / 10; }
+
+  c.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    var p = toCanvas(e);
+    var idx = findPoint(p.x, p.y, 22);
+    if (idx < 0) return;
+    drag = pts[idx];
+    c.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    draw();
+  });
+
+  c.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var p = toCanvas(e);
+    var l = toLogical(p.x, p.y);
+    var isFirst = pts[0] === drag && pts[0].x === 0;
+    var isLast = pts[pts.length - 1] === drag && pts[pts.length - 1].x === W;
+    var x = clamp(l.x, 0, W), y = clamp(l.y, 0, H);
+    if (isFirst) x = 0;
+    if (isLast) x = W;
+    drag.x = x; drag.y = y;
+    pts.sort(function (a, b) { return a.x - b.x; });
+    draw();
+  });
+
+  function endDrag(e) {
+    if (!drag) return;
+    drag = null;
+    try { c.releasePointerCapture(e.pointerId); } catch (err) { }
+    draw();
+  }
+  c.addEventListener('pointerup', endDrag);
+  c.addEventListener('pointercancel', endDrag);
+
+  c.addEventListener('dblclick', function (e) {
+    var p = toCanvas(e);
+    var l = toLogical(p.x, p.y);
+    var x = clamp(l.x, 0, W);
+    if (x <= 1 || x >= W - 1) return;
+    // insert between neighbours with linear interpolation of y
+    for (var i = 0; i < pts.length - 1; i++) {
+      if (x > pts[i].x && x < pts[i + 1].x) {
+        var t = (x - pts[i].x) / (pts[i + 1].x - pts[i].x);
+        var y = pts[i].y + t * (pts[i + 1].y - pts[i].y);
+        pts.push({ x: x, y: y });
+        pts.sort(function (a, b) { return a.x - b.x; });
+        draw();
+        return;
+      }
+    }
+  });
+
+  c.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    var p = toCanvas(e);
+    var idx = findPoint(p.x, p.y, 22);
+    if (idx > 0 && idx < pts.length - 1) {
+      pts.splice(idx, 1);
+      draw();
+    }
+  });
+
+  document.getElementById('reset').addEventListener('click', function () {
+    reset();
+    msg('');
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var s = pathString();
+    var done = function () { msg('Скопировано ✓ — вставь в чат'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(s).then(done, function () { fallbackCopy(s); });
+    } else { fallbackCopy(s); }
+  });
+  function fallbackCopy(s) {
+    var ta = document.createElement('textarea');
+    ta.value = s; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); msg('Скопировано ✓'); } catch (e) { msg('Скопируй вручную из поля ниже'); }
+    document.body.removeChild(ta);
+  }
+  function msg(t) { document.getElementById('msg').textContent = t; }
+
+  reset();
+})();
+</script>
+</body>
+</html>

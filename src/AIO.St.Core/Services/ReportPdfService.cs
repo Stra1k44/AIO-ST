@@ -573,7 +573,8 @@ public static class ReportPdfService
             }
 
             bool hasData = summary.TotalErrors > 0 || summary.TotalWarnings > 0 ||
-                           items.Count > 0 || providers.Count > 0;
+                           summary.WheaErrors > 0 || items.Count > 0 || providers.Count > 0 ||
+                           (summary.Groups != null && summary.Groups.Count > 0);
             if (!hasData)
             {
                 body.Element(EmptyNote);
@@ -595,6 +596,29 @@ public static class ReportPdfService
                 {
                     col.Item().PaddingTop(8).Text("Топ источников").Bold().FontSize(9).FontColor(Color.FromHex(MutedHex));
                     col.Item().PaddingTop(3).Text(string.Join("   ·   ", providers)).FontSize(9);
+                }
+
+                col.Item().PaddingTop(8).Text(
+                        summary.WheaErrors > 0
+                            ? $"Аппаратные ошибки WHEA: {summary.WheaErrors}"
+                            : "Аппаратные ошибки WHEA: 0 (нет)")
+                    .FontSize(9).SemiBold()
+                    .FontColor(Color.FromHex(summary.WheaErrors > 0 ? ErrHex : OkHex));
+
+                if (summary.Groups != null && summary.Groups.Count > 0)
+                {
+                    col.Item().PaddingTop(6).Text("Группы событий (топ-3)").Bold().FontSize(9)
+                        .FontColor(Color.FromHex(MutedHex));
+                    int shownGroups = 0;
+                    foreach (var g in summary.Groups)
+                    {
+                        if (g == null) continue;
+                        if (shownGroups >= 3) break;
+                        col.Item().PaddingTop(2).Text(
+                                $"{g.Provider} — {g.Count} — {g.Explanation}")
+                            .FontSize(8.5f);
+                        shownGroups++;
+                    }
                 }
 
                 if (items.Count > 0)

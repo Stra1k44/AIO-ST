@@ -1,6 +1,6 @@
 namespace AIO.St.Stress.Models;
 
-public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network, Vram, Integer, Cache, Linpack }
+public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network, Vram, Integer, Cache, Linpack, GpuVariable, GpuAdaptive, DiskRead, DiskWrite }
 
 public enum CpuInstructionSet { Auto, Sse2, Avx, Avx2, Fma }
 

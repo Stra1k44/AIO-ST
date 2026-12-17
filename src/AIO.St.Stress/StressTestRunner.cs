@@ -22,7 +22,8 @@ public sealed class StressTestRunner
     {
         StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
         StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram,
-        StressKind.Integer, StressKind.Cache, StressKind.Linpack
+        StressKind.Integer, StressKind.Cache, StressKind.Linpack,
+        StressKind.GpuVariable, StressKind.GpuAdaptive, StressKind.DiskRead, StressKind.DiskWrite
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -99,12 +100,14 @@ public sealed class StressTestRunner
                         break;
                     }
 
-                    double tempLimit = cfg.Kind is StressKind.Gpu or StressKind.Vram or StressKind.Power
+                    double tempLimit = cfg.Kind is StressKind.Gpu or StressKind.Vram
+                            or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.Power
                         ? (cfg.MaxGpuTemperatureC > 0 ? cfg.MaxGpuTemperatureC : cfg.MaxTemperatureC)
                         : cfg.MaxTemperatureC;
                     if (tempLimit > 0)
                     {
                         double monitored = cfg.Kind is StressKind.Gpu or StressKind.Vram
+                                or StressKind.GpuVariable or StressKind.GpuAdaptive
                             ? Math.Max(v.GpuTemp, v.CpuTemp)
                             : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
                         if (monitored > tempLimit)
@@ -150,7 +153,8 @@ public sealed class StressTestRunner
         if (engineResult == null) engineResult = ErrorResult(cfg.Kind, "Engine returned null");
 
         // Unsupported / empty-engine passthrough (e.g. GPU: "GPU test not supported ...").
-        if (cfg.Kind is StressKind.Gpu or StressKind.Vram && engineResult.Samples.Count == 0 && engineResult.Errors == 0
+        if (cfg.Kind is StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive
+            && engineResult.Samples.Count == 0 && engineResult.Errors == 0
             && !string.IsNullOrEmpty(engineResult.Summary))
         {
             return engineResult;
@@ -199,8 +203,12 @@ public sealed class StressTestRunner
         StressKind.Cpu => new CpuStressEngine(),
         StressKind.CpuRam => new CpuRamStressEngine(),
         StressKind.Memory => new MemoryStressEngine(),
-        StressKind.Gpu => new GpuStressEngine(),
-        StressKind.Disk => new DiskStressEngine(),
+        StressKind.Gpu => new GpuStressEngine(GpuStressMode.Fixed),
+        StressKind.GpuVariable => new GpuStressEngine(GpuStressMode.Variable),
+        StressKind.GpuAdaptive => new GpuStressEngine(GpuStressMode.Adaptive),
+        StressKind.Disk => new DiskStressEngine(DiskStressMode.Combined),
+        StressKind.DiskRead => new DiskStressEngine(DiskStressMode.Read),
+        StressKind.DiskWrite => new DiskStressEngine(DiskStressMode.Write),
         StressKind.Power => new PowerStressEngine(),
         StressKind.Network => new NetworkStressEngine(),
         StressKind.Vram => new VramStressEngine(),

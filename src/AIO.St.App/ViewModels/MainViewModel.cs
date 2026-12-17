@@ -41,6 +41,29 @@ public partial class MainViewModel : ObservableObject
         Navigate("Dashboard");
     }
 
+    private readonly HashSet<ReportViewModel> _reportHooked = new();
+
+    private bool Attach(ReportViewModel rvm)
+    {
+        if (_reportHooked.Add(rvm))
+            rvm.StressTestRequested += OnStressTestRequested;
+        return true;
+    }
+
+    /// <summary>Verdict button: open the Stress tab and start the default stress test.</summary>
+    private void OnStressTestRequested()
+    {
+        Navigate("Stress");
+        if (CurrentContent is StressViewModel svm)
+        {
+            try
+            {
+                if (svm.StartCommand.CanExecute(null)) svm.StartCommand.Execute(null);
+            }
+            catch { /* stress start errors are reported by the Stress page itself */ }
+        }
+    }
+
     [RelayCommand]
     private void Navigate(string? page)
     {
@@ -61,6 +84,8 @@ public partial class MainViewModel : ObservableObject
             };
             _views[page] = vm;
         }
+
+        if (vm is ReportViewModel rvm) Attach(rvm);
 
         CurrentContent = vm;
 

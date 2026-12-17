@@ -31,7 +31,33 @@ public sealed class SimpleChart : FrameworkElement
 
     private readonly List<ChartSeries> _series = new();
 
-    public string EmptyText { get; set; } = string.Empty;
+    public static readonly DependencyProperty SeriesProperty = DependencyProperty.Register(
+        nameof(Series), typeof(IEnumerable<ChartSeries>), typeof(SimpleChart),
+        new PropertyMetadata(null, OnSeriesPropertyChanged));
+
+    /// <summary>Bindable series (used from DataTemplates; SetSeries still works directly).</summary>
+    public IEnumerable<ChartSeries>? Series
+    {
+        get => (IEnumerable<ChartSeries>?)GetValue(SeriesProperty);
+        set => SetValue(SeriesProperty, value);
+    }
+
+    private static void OnSeriesPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not SimpleChart chart) return;
+        if (e.NewValue is IEnumerable<ChartSeries> s) chart.SetSeries(s);
+        else chart.Clear();
+    }
+
+    public static readonly DependencyProperty EmptyTextProperty = DependencyProperty.Register(
+        nameof(EmptyText), typeof(string), typeof(SimpleChart),
+        new PropertyMetadata(string.Empty, (d, _) => ((SimpleChart)d).InvalidateVisual()));
+
+    public string EmptyText
+    {
+        get => (string)GetValue(EmptyTextProperty);
+        set => SetValue(EmptyTextProperty, value);
+    }
 
     /// <summary>Upper bound used on the last render (0..VerticalMax).</summary>
     public double VerticalMax { get; private set; } = 100.0;

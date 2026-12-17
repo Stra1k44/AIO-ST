@@ -118,6 +118,24 @@ public sealed class AiReportBuilder : IAiReportBuilder
                 }
             }
 
+            var eventGroups = new List<object>();
+            if (ev.Groups != null)
+            {
+                foreach (var g in ev.Groups)
+                {
+                    if (g == null) continue;
+                    eventGroups.Add(new
+                    {
+                        Provider = g.Provider ?? "",
+                        Count = g.Count,
+                        Errors = g.Errors,
+                        Warnings = g.Warnings,
+                        Explanation = g.Explanation ?? "",
+                        Sample = g.Sample ?? "",
+                    });
+                }
+            }
+
             var stress = new List<object>();
             foreach (var view in ReadStressList(data.Stress))
             {
@@ -228,7 +246,9 @@ public sealed class AiReportBuilder : IAiReportBuilder
                 {
                     TotalErrors = ev.TotalErrors,
                     TotalWarnings = ev.TotalWarnings,
+                    WheaErrors = ev.WheaErrors,
                     TopProviders = topProviders,
+                    Groups = eventGroups,
                     Items = eventItems,
                 },
                 Stress = stress,
@@ -242,7 +262,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
         catch (Exception ex)
         {
             Warn("BuildJson", ex);
-            return "{\"generated\":null,\"app\":\"AIO-ST\",\"hardware\":{},\"smart\":[],\"events\":{\"totalErrors\":0,\"totalWarnings\":0,\"topProviders\":[],\"items\":[]},\"stress\":[],\"benchmarks\":[]}";
+            return "{\"generated\":null,\"app\":\"AIO-ST\",\"hardware\":{},\"smart\":[],\"events\":{\"totalErrors\":0,\"totalWarnings\":0,\"wheaErrors\":0,\"topProviders\":[],\"groups\":[],\"items\":[]},\"stress\":[],\"benchmarks\":[]}";
         }
     }
 
@@ -486,7 +506,8 @@ public sealed class AiReportBuilder : IAiReportBuilder
         sb.Append("## Журнал событий (").Append(EventsDays.ToString(Inv)).Append(" дней)\n\n");
 
         sb.Append("- Ошибок: ").Append(ev.TotalErrors.ToString(Inv))
-          .Append("; предупреждений: ").Append(ev.TotalWarnings.ToString(Inv)).Append('\n');
+          .Append("; предупреждений: ").Append(ev.TotalWarnings.ToString(Inv)).Append(';')
+          .Append(" WHEA: ").Append(ev.WheaErrors.ToString(Inv)).Append('\n');
 
         var providers = new List<string>();
         if (ev.TopProviders != null)
@@ -497,6 +518,34 @@ public sealed class AiReportBuilder : IAiReportBuilder
             }
         }
         sb.Append("- Топ провайдеров: ").Append(providers.Count > 0 ? string.Join(", ", providers) : "нет").Append("\n\n");
+
+        sb.Append("### Группы событий\n\n");
+        var groups = new List<EventGroup>();
+        if (ev.Groups != null)
+        {
+            foreach (var g in ev.Groups)
+            {
+                if (g != null) groups.Add(g);
+            }
+        }
+        if (groups.Count > 0)
+        {
+            sb.Append("| Источник | Кол-во | Пояснение | Пример |\n");
+            sb.Append("|---|---|---|---|\n");
+            foreach (var g in groups)
+            {
+                sb.Append("| ").Append(Cell(g.Provider))
+                  .Append(" | ").Append(g.Count.ToString(Inv))
+                  .Append(" | ").Append(Cell(g.Explanation))
+                  .Append(" | ").Append(Esc(Truncate(g.Sample, MaxMessageChars)))
+                  .Append(" |\n");
+            }
+            sb.Append('\n');
+        }
+        else
+        {
+            sb.Append("Групп событий нет.\n\n");
+        }
 
         var items = new List<EventItem>();
         if (ev.Items != null)

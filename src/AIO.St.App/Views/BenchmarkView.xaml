@@ -17,10 +17,28 @@
                    Text="{Binding [bench_desc], Source={x:Static loc:Loc.Instance}}" />
 
         <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10,8" Margin="0,0,0,10">
-            <StackPanel Orientation="Horizontal">
-                <Button Content="{Binding [bench_run], Source={x:Static loc:Loc.Instance}}"
-                        Style="{StaticResource AccentButton}" Command="{Binding RunCommand}" Margin="0,0,14,0" />
-                <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding BenchItems}" Margin="0,0,0,8">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox Content="{Binding Title}" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                      Margin="0,0,16,0" VerticalAlignment="Center" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="{Binding [bench_run], Source={x:Static loc:Loc.Instance}}"
+                            Style="{StaticResource AccentButton}" Command="{Binding RunCommand}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                    <TextBlock Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="16,0,0,0"
+                               TextTrimming="CharacterEllipsis"
+                               Text="Отметьте тесты галочками и запустите — можно отдельно CPU, память, диск, GPU и т.д." />
+                </StackPanel>
             </StackPanel>
         </Border>
 

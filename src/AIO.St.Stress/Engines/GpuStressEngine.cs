@@ -5,9 +5,13 @@ using AIO.St.Stress.Support;
 
 namespace AIO.St.Stress.Engines;
 
+public enum GpuStressMode { Fixed, Variable, Adaptive }
+
 /// <summary>
 /// GPU stress via OpenGL (P/Invoke): hidden Win32 window + WGL context, a heavy
 /// GLSL 1.20 fragment shader (sin/cos loop) on a full-screen quad every frame.
+/// Modes: Fixed (constant load), Variable (periodic 4s full <-> 4s ~25% load),
+/// Adaptive (target ~60 FPS, shader iterations adjusted 1..64).
 /// If shaders are unavailable, falls back to a multi-pass immediate-mode
 /// (glBegin/glEnd) blender. When no GL context can be created (headless/SSH),
 /// returns a graceful result with Errors=0 and no exception.
@@ -17,12 +21,26 @@ public sealed class GpuStressEngine : IStressEngine
     public const string NotSupportedSummary = "GPU test not supported on this system (OpenGL context unavailable)";
 
     private const int WindowSize = 1024;
+    private const int FixedIterations = 96;
+    private const int VariableLowIterations = 24; // ~25% от полной нагрузки
+    private const int AdaptiveMinIterations = 1;
+    private const int AdaptiveMaxIterations = 64;
+    private const double AdaptiveTargetFps = 60.0;
     private const uint GL_FRAGMENT_SHADER = 0x8B30;
     private const uint GL_VERTEX_SHADER = 0x8B31;
     private const uint GL_COMPILE_STATUS = 0x8B81;
     private const uint GL_LINK_STATUS = 0x8B82;
 
-    public StressKind Kind => StressKind.Gpu;
+    private readonly GpuStressMode _mode;
+
+    public GpuStressEngine(GpuStressMode mode = GpuStressMode.Fixed) => _mode = mode;
+
+    public StressKind Kind => _mode switch
+    {
+        GpuStressMode.Variable => StressKind.GpuVariable,
+        GpuStressMode.Adaptive => StressKind.GpuAdaptive,
+        _ => StressKind.Gpu
+    };
 
     public static bool IsAvailable => true;
 
@@ -53,6 +71,27 @@ public sealed class GpuStressEngine : IStressEngine
         }
         """;
 
+    private const string DynamicFragmentShaderSource = """
+        #version 120
+        uniform float uTime;
+        uniform int uIter;
+        void main()
+        {
+            float x = gl_FragCoord.x * 0.013 + uTime;
+            float y = gl_FragCoord.y * 0.011 - uTime;
+            float acc = 0.0;
+            for (int i = 0; i < 96; i++)
+            {
+                if (i >= uIter) break;
+                x = sin(x * 1.0007 + float(i) * 0.011) * 1.7 + cos(y * 0.9991);
+                y = cos(y * 1.0003 - float(i) * 0.013) * 1.3 + sin(x * 1.0011);
+                acc += x * y;
+            }
+            float v = fract(acc * 0.001);
+            gl_FragColor = vec4(v, v * 0.5, 1.0 - v, 1.0);
+        }
+        """;
+
     public unsafe StressResult Run(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
     {
         StressConfig cfg;
@@ -72,16 +111,21 @@ public sealed class GpuStressEngine : IStressEngine
             gl = GlContext.TryCreate(WindowSize, WindowSize, out _);
             if (gl == null)
             {
-                return ResultBuilder.Build(StressKind.Gpu, sw.Elapsed, 0, samples, false, 0, "",
+                return ResultBuilder.Build(Kind, sw.Elapsed, 0, samples, false, 0, "",
                     NotSupportedSummary);
             }
 
-            shader = ShaderProgram.TryCreate(gl);
+            bool dynamicIter = _mode != GpuStressMode.Fixed;
+            shader = ShaderProgram.TryCreate(gl, dynamicIter ? DynamicFragmentShaderSource : FragmentShaderSource, dynamicIter);
             bool useShader = shader != null;
             int passes = gl.IsSoftware ? 4 : 32;
             double lastSampleTime = 0;
             double lastTempCheck = -10;
             double temp = 0;
+            int iterations = dynamicIter ? AdaptiveMinIterations : FixedIterations;
+            int adaptiveIterations = AdaptiveMinIterations;
+            double lastAdaptiveCheck = 0;
+            long framesAtAdaptiveCheck = 0;
 
             Gl11.glViewport(0, 0, WindowSize, WindowSize);
             Gl11.glDisable(Gl11.GL_DEPTH_TEST);
@@ -96,7 +140,36 @@ public sealed class GpuStressEngine : IStressEngine
 
                 if (useShader)
                 {
-                    shader!.Use(now);
+                    if (_mode == GpuStressMode.Variable)
+                    {
+                        // 4 с полная нагрузка <-> 4 с ~25%
+                        double phase = now % 8.0;
+                        iterations = phase < 4.0 ? FixedIterations : VariableLowIterations;
+                    }
+                    else if (_mode == GpuStressMode.Adaptive)
+                    {
+                        // Обратная связь по фактическому FPS: цель ~60 FPS, итерации 1..64.
+                        double interval = now - lastAdaptiveCheck;
+                        if (interval >= 0.25)
+                        {
+                            double fps = (frames - framesAtAdaptiveCheck) / interval;
+                            if (fps > AdaptiveTargetFps * 1.02)
+                            {
+                                int step = Math.Max(1, (int)Math.Ceiling(adaptiveIterations * 0.5));
+                                adaptiveIterations = Math.Min(AdaptiveMaxIterations, adaptiveIterations + step);
+                            }
+                            else if (fps < AdaptiveTargetFps * 0.98)
+                            {
+                                int step = Math.Max(1, (int)Math.Ceiling(adaptiveIterations * 0.25));
+                                adaptiveIterations = Math.Max(AdaptiveMinIterations, adaptiveIterations - step);
+                            }
+                            lastAdaptiveCheck = now;
+                            framesAtAdaptiveCheck = frames;
+                        }
+                        iterations = Math.Clamp(adaptiveIterations, AdaptiveMinIterations, AdaptiveMaxIterations);
+                    }
+
+                    shader!.Use(now, iterations);
                     Gl11.glClear(Gl11.GL_COLOR_BUFFER_BIT);
                     Gl11.glBegin(Gl11.GL_QUADS);
                     Gl11.glVertex2f(-1f, -1f);
@@ -108,7 +181,13 @@ public sealed class GpuStressEngine : IStressEngine
                 else
                 {
                     Gl11.glClear(Gl11.GL_COLOR_BUFFER_BIT);
-                    for (int pass = 0; pass < passes && !ct.IsCancellationRequested; pass++)
+                    int curPasses = passes;
+                    if (_mode == GpuStressMode.Variable)
+                    {
+                        double phase = now % 8.0;
+                        curPasses = phase < 4.0 ? passes : Math.Max(1, passes / 4);
+                    }
+                    for (int pass = 0; pass < curPasses && !ct.IsCancellationRequested; pass++)
                     {
                         float o = (pass - passes * 0.5f) * 0.04f;
                         float c = (pass % 5) * 0.07f;
@@ -172,7 +251,7 @@ public sealed class GpuStressEngine : IStressEngine
         double elapsed = Math.Max(0.001, sw.Elapsed.TotalSeconds);
         double avgFps = frames / elapsed;
 
-        return ResultBuilder.Build(StressKind.Gpu, sw.Elapsed, errors, samples, stoppedByTemp, avgFps, "fps");
+        return ResultBuilder.Build(Kind, sw.Elapsed, errors, samples, stoppedByTemp, avgFps, "fps");
     }
 
     private sealed unsafe class ShaderProgram : IDisposable
@@ -189,11 +268,13 @@ public sealed class GpuStressEngine : IStressEngine
         private readonly delegate* unmanaged[Stdcall]<uint, void> _useProgram;
         private readonly delegate* unmanaged[Stdcall]<uint, IntPtr, int> _getUniformLocation;
         private readonly delegate* unmanaged[Stdcall]<int, float, void> _uniform1f;
+        private readonly delegate* unmanaged[Stdcall]<int, int, void> _uniform1i;
         private readonly delegate* unmanaged[Stdcall]<uint, void> _deleteShader;
         private readonly delegate* unmanaged[Stdcall]<uint, void> _deleteProgram;
 
         private uint _program;
         private int _timeLocation = -1;
+        private int _iterLocation = -1;
         private bool _disposed;
 
         private ShaderProgram(
@@ -209,6 +290,7 @@ public sealed class GpuStressEngine : IStressEngine
             delegate* unmanaged[Stdcall]<uint, void> useProgram,
             delegate* unmanaged[Stdcall]<uint, IntPtr, int> getUniformLocation,
             delegate* unmanaged[Stdcall]<int, float, void> uniform1f,
+            delegate* unmanaged[Stdcall]<int, int, void> uniform1i,
             delegate* unmanaged[Stdcall]<uint, void> deleteShader,
             delegate* unmanaged[Stdcall]<uint, void> deleteProgram)
         {
@@ -224,14 +306,16 @@ public sealed class GpuStressEngine : IStressEngine
             _useProgram = useProgram;
             _getUniformLocation = getUniformLocation;
             _uniform1f = uniform1f;
+            _uniform1i = uniform1i;
             _deleteShader = deleteShader;
             _deleteProgram = deleteProgram;
         }
 
-        public static ShaderProgram? TryCreate(GlContext gl)
+        public static ShaderProgram? TryCreate(GlContext gl, string fragmentSource, bool dynamicIterations)
         {
             try
             {
+                string fragSource = fragmentSource;
                 IntPtr pCreateShader = gl.GetProc("glCreateShader");
                 IntPtr pShaderSource = gl.GetProc("glShaderSource");
                 IntPtr pCompileShader = gl.GetProc("glCompileShader");
@@ -244,6 +328,7 @@ public sealed class GpuStressEngine : IStressEngine
                 IntPtr pUseProgram = gl.GetProc("glUseProgram");
                 IntPtr pGetUniformLocation = gl.GetProc("glGetUniformLocation");
                 IntPtr pUniform1f = gl.GetProc("glUniform1f");
+                IntPtr pUniform1i = gl.GetProc("glUniform1i");
                 IntPtr pDeleteShader = gl.GetProc("glDeleteShader");
                 IntPtr pDeleteProgram = gl.GetProc("glDeleteProgram");
 
@@ -253,6 +338,7 @@ public sealed class GpuStressEngine : IStressEngine
                     || pAttachShader == IntPtr.Zero || pLinkProgram == IntPtr.Zero
                     || pGetProgramiv == IntPtr.Zero || pUseProgram == IntPtr.Zero
                     || pGetUniformLocation == IntPtr.Zero || pUniform1f == IntPtr.Zero
+                    || (dynamicIterations && pUniform1i == IntPtr.Zero)
                     || pDeleteShader == IntPtr.Zero || pDeleteProgram == IntPtr.Zero)
                 {
                     return null;
@@ -271,10 +357,11 @@ public sealed class GpuStressEngine : IStressEngine
                     (delegate* unmanaged[Stdcall]<uint, void>)pUseProgram,
                     (delegate* unmanaged[Stdcall]<uint, IntPtr, int>)pGetUniformLocation,
                     (delegate* unmanaged[Stdcall]<int, float, void>)pUniform1f,
+                    (delegate* unmanaged[Stdcall]<int, int, void>)pUniform1i,
                     (delegate* unmanaged[Stdcall]<uint, void>)pDeleteShader,
                     (delegate* unmanaged[Stdcall]<uint, void>)pDeleteProgram);
 
-                if (api.Build()) return api;
+                if (api.Build(fragSource, dynamicIterations)) return api;
                 api.Dispose();
                 return null;
             }
@@ -316,11 +403,11 @@ public sealed class GpuStressEngine : IStressEngine
             return sh;
         }
 
-        private bool Build()
+        private bool Build(string fragmentSource, bool dynamicIterations)
         {
             uint vs = Compile(GL_VERTEX_SHADER, VertexShaderSource, out bool vsOk);
             if (vs == 0) return false;
-            uint fs = Compile(GL_FRAGMENT_SHADER, FragmentShaderSource, out bool fsOk);
+            uint fs = Compile(GL_FRAGMENT_SHADER, fragmentSource, out bool fsOk);
             if (fs == 0)
             {
                 _deleteShader(vs);
@@ -353,24 +440,36 @@ public sealed class GpuStressEngine : IStressEngine
                 return false;
             }
 
-            IntPtr namePtr = Marshal.StringToHGlobalAnsi("uTime");
-            try
+            _timeLocation = FindUniform(prog, "uTime");
+            _iterLocation = dynamicIterations ? FindUniform(prog, "uIter") : -1;
+            if (dynamicIterations && _iterLocation < 0)
             {
-                _timeLocation = _getUniformLocation(prog, namePtr);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(namePtr);
+                _deleteProgram(prog);
+                return false;
             }
             _program = prog;
             return true;
         }
 
-        public void Use(double seconds)
+        private int FindUniform(uint prog, string name)
+        {
+            IntPtr namePtr = Marshal.StringToHGlobalAnsi(name);
+            try
+            {
+                return _getUniformLocation(prog, namePtr);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(namePtr);
+            }
+        }
+
+        public void Use(double seconds, int iterations)
         {
             if (_program == 0) return;
             _useProgram(_program);
             if (_timeLocation >= 0) _uniform1f(_timeLocation, (float)seconds);
+            if (_iterLocation >= 0) _uniform1i(_iterLocation, iterations);
         }
 
         public void Dispose()
