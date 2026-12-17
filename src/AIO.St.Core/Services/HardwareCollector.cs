@@ -29,6 +29,7 @@ public sealed class HardwareCollector : IHardwareCollector
         CollectGpus(info);
         CollectOs(info);
         CollectPnp(info);
+        CollectDrivers(info);
 
         return info;
     }
@@ -256,6 +257,65 @@ public sealed class HardwareCollector : IHardwareCollector
             info.ProblemDevices = string.Join("; ", problems.ConvertAll(p => p.Cls + " | " + p.Name + " | " + p.Code.ToString(CultureInfo.InvariantCulture)));
         }
         catch (Exception ex) { Warn("Win32_PnPEntity", ex); }
+    }
+
+    private const int MaxDrivers = 60;
+
+    private static void CollectDrivers(HardwareInfo info)
+    {
+        try
+        {
+            var drivers = new List<(string Name, string Version, string Provider, string Date)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in Query("SELECT DeviceName, DriverVersion, DriverProviderName, DriverDate FROM Win32_PnPSignedDriver"))
+            {
+                var name = Collapse(Str(row, "DeviceName"));
+                if (name.Length == 0) continue;
+
+                var version = Str(row, "DriverVersion");
+                var provider = Collapse(Str(row, "DriverProviderName"));
+                if (provider.Length == 0) provider = Collapse(Str(row, "DriverProvider"));
+                var date = FormatDriverDate(Str(row, "DriverDate"));
+
+                string key = name + "|" + version + "|" + provider + "|" + date;
+                if (!seen.Add(key)) continue;
+
+                drivers.Add((name, version, provider, date));
+                if (drivers.Count >= MaxDrivers * 4) break; // bound memory before sorting
+            }
+
+            drivers.Sort((a, b) =>
+            {
+                int c = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                if (c != 0) return c;
+                c = string.Compare(a.Version, b.Version, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : string.Compare(a.Provider, b.Provider, StringComparison.OrdinalIgnoreCase);
+            });
+
+            if (drivers.Count > MaxDrivers)
+                drivers.RemoveRange(MaxDrivers, drivers.Count - MaxDrivers);
+
+            info.Drivers = string.Join("; ", drivers.ConvertAll(d =>
+                d.Name + " | " + d.Version + " | " + d.Provider + " | " + d.Date));
+        }
+        catch (Exception ex) { Warn("Win32_PnPSignedDriver", ex); }
+    }
+
+    private static string FormatDriverDate(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        // Win32_PnPSignedDriver.DriverDate may be a WMI datetime string or a real DateTime.
+        var formatted = FormatWmiDate(raw);
+        if (formatted.Length == 10 && formatted[4] == '-' && formatted[7] == '-') return formatted;
+        try
+        {
+            DateTime dt;
+            if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out dt))
+                return dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        catch { }
+        return formatted.Length > 10 && formatted[4] == '-' && formatted[7] == '-' ? formatted.Substring(0, 10) : "";
     }
 
     // ---------------------------------------------------------------- WMI helpers

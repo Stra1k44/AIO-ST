@@ -12,6 +12,9 @@
                     <StackPanel Orientation="Horizontal">
                         <Button Content="{Binding [report_build], Source={x:Static loc:Loc.Instance}}"
                                 Style="{StaticResource AccentButton}" Command="{Binding BuildCommand}" Margin="0,0,12,0" />
+                        <Button Content="PDF"
+                                Command="{Binding BuildPdfCommand}" MinWidth="72" Margin="0,0,12,0"
+                                ToolTip="Отчёт в PDF (Documents\AIO-ST)" />
                         <Button Content="{Binding [report_ai_btn], Source={x:Static loc:Loc.Instance}}"
                                 Command="{Binding BuildAiReportCommand}" MinWidth="96" Margin="0,0,12,0" />
                         <Button Content="{Binding [report_open], Source={x:Static loc:Loc.Instance}}"

@@ -14,7 +14,7 @@
         <TextBlock Grid.Row="0" Text="{Binding [bench_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H1}" Margin="0,0,0,8" />
 
         <TextBlock Grid.Row="1" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Бенчмарк — замер скорости: CPU Single/Multi — млн операций/с (Mops), Память — MB/s копирования, Диск — MB/s записи/чтения 256 МБ, GPU — fps OpenGL. Больше = лучше. Сравнивайте результаты до/после изменений (апгрейд, драйверы, настройки) — абсолютные цифры зависят от железа." />
+                   Text="{Binding [bench_desc], Source={x:Static loc:Loc.Instance}}" />
 
         <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10,8" Margin="0,0,0,10">
             <StackPanel Orientation="Horizontal">
@@ -32,7 +32,11 @@
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0" Margin="4,0,0,4">
                     <TextBlock Text="{Binding [bench_results], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="0" />
-                    <TextBlock Text="Больше = лучше" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding [bench_more_better], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                        <TextBlock Text=" · " Style="{StaticResource Muted}" />
+                        <TextBlock Text="{Binding [bench_latency_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                    </StackPanel>
                 </Grid>
                 <DataGrid x:Name="ResultsGrid" Grid.Row="1" ItemsSource="{Binding Results}" RowHeight="20" MinHeight="80" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <DataGrid.Columns>
@@ -56,18 +60,18 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="История / сравнение" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0" Text="{Binding [bench_history_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Text="{Binding HistoryCaption}" Style="{StaticResource Muted}"
                                HorizontalAlignment="Right" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" Margin="16,0,0,0" />
                 </Grid>
                 <DataGrid x:Name="HistoryGrid" Grid.Row="1" ItemsSource="{Binding HistoryRows}" RowHeight="20" MinHeight="80" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Binding="{Binding Name}" Header="Тест" Width="1.6*" />
-                        <DataGridTextColumn Binding="{Binding PrevScoreText}" Header="Прошлый" Width="1*" />
-                        <DataGridTextColumn Binding="{Binding ScoreText}" Header="Текущий" Width="1*" />
-                        <DataGridTextColumn Binding="{Binding Unit}" Header="Ед." Width="0.7*" />
-                        <DataGridTextColumn Binding="{Binding DeltaText}" Header="Изменение" Width="1.2*" />
+                        <DataGridTextColumn Binding="{Binding Name}" Header="{Binding [bench_name], Source={x:Static loc:Loc.Instance}}" Width="1.6*" />
+                        <DataGridTextColumn Binding="{Binding PrevScoreText}" Header="{Binding [bench_prev], Source={x:Static loc:Loc.Instance}}" Width="1*" />
+                        <DataGridTextColumn Binding="{Binding ScoreText}" Header="{Binding [bench_current], Source={x:Static loc:Loc.Instance}}" Width="1*" />
+                        <DataGridTextColumn Binding="{Binding Unit}" Header="{Binding [bench_unit], Source={x:Static loc:Loc.Instance}}" Width="0.7*" />
+                        <DataGridTextColumn Binding="{Binding DeltaText}" Header="{Binding [bench_delta], Source={x:Static loc:Loc.Instance}}" Width="1.2*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </Grid>

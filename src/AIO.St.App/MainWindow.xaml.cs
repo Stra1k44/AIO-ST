@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.App.ViewModels;
+using AIO.St.App.Views;
 using AIO.St.Core.Services;
 using AIO.St.Stress;
 using Hardcodet.Wpf.TaskbarNotification;
@@ -16,6 +17,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly AlertsService _alerts;
     private readonly DispatcherTimer _trayTimer;
+    private OsdWindow? _osd;
 
     public MainWindow()
     {
@@ -108,6 +110,28 @@ public partial class MainWindow : Window
         try { Hide(); } catch { }
     }
 
+    private void OnTrayOsdClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_osd is null)
+            {
+                _osd = new OsdWindow(_sensors);
+                _osd.Closed += (_, _) => _osd = null;
+                _osd.Show();
+            }
+            else if (_osd.IsVisible)
+            {
+                _osd.Hide();
+            }
+            else
+            {
+                _osd.Show();
+            }
+        }
+        catch { }
+    }
+
     private void OnTrayExitClick(object sender, RoutedEventArgs e)
     {
         try { Close(); } catch { }
@@ -132,6 +156,7 @@ public partial class MainWindow : Window
         try { _trayTimer.Stop(); } catch { }
         try { _trayTimer.Tick -= OnTrayTimerTick; } catch { }
         try { _alerts.Stop(); _alerts.Dispose(); } catch { }
+        try { _osd?.Close(); _osd = null; } catch { }
         try { TrayIcon.Dispose(); } catch { }
 
         try

@@ -88,6 +88,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
             AppendToc(sb);
             AppendHardware(sb, data);
             AppendDevices(sb, data);
+            AppendDrivers(sb, data);
             AppendSmart(sb, data);
             AppendEvents(sb, data);
             AppendStress(sb, data);
@@ -163,6 +164,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         sb.Append("<nav class=\"toc\">");
         sb.Append("<a href=\"#hardware\">Hardware</a>");
         sb.Append("<a href=\"#devices\">Устройства (PnP)</a>");
+        sb.Append("<a href=\"#drivers\">Драйверы</a>");
         sb.Append("<a href=\"#smart\">SMART</a>");
         sb.Append("<a href=\"#events\">Events</a>");
         sb.Append("<a href=\"#stress\">Stress</a>");
@@ -273,6 +275,37 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         }
 
         sb.Append("</section>\n");
+    }
+
+    private static void AppendDrivers(StringBuilder sb, ReportData data)
+    {
+        var hw = data.Hardware ?? new HardwareInfo();
+        sb.Append("<section class=\"card\" id=\"drivers\">\n<h2>Драйверы</h2>\n");
+
+        var drivers = SplitList(hw.Drivers);
+        if (drivers.Count == 0)
+        {
+            sb.Append("<p class=\"muted\">нет данных</p>\n</section>\n");
+            return;
+        }
+
+        sb.Append("<table>\n<thead><tr><th>Устройство</th><th>Версия</th><th>Поставщик</th><th>Дата</th></tr></thead>\n<tbody>\n");
+        foreach (var raw in drivers)
+        {
+            var parts = SplitParts(raw);
+            string name = parts.Count > 0 ? parts[0] : "";
+            string version = parts.Count > 1 ? parts[1] : "";
+            string provider = parts.Count > 2 ? parts[2] : "";
+            string date = parts.Count > 3 ? parts[3] : "";
+
+            sb.Append("<tr>");
+            sb.Append("<td>").Append(E(name)).Append("</td>");
+            sb.Append("<td class=\"mono\">").Append(E(version)).Append("</td>");
+            sb.Append("<td>").Append(E(provider)).Append("</td>");
+            sb.Append("<td class=\"num\">").Append(E(date)).Append("</td>");
+            sb.Append("</tr>\n");
+        }
+        sb.Append("</tbody>\n</table>\n</section>\n");
     }
 
     private static List<string> SplitList(string? value)

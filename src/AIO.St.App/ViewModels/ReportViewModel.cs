@@ -23,6 +23,7 @@ public partial class ReportViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(BuildCommand))]
     [NotifyCanExecuteChangedFor(nameof(BuildAiReportCommand))]
+    [NotifyCanExecuteChangedFor(nameof(BuildPdfCommand))]
     private bool _isBuilding;
 
     [ObservableProperty]
@@ -93,6 +94,41 @@ public partial class ReportViewModel : ObservableObject
 
             ReportPath = path;
             HasReport = true;
+            Status = string.Format(Loc.Instance["report_saved"], path);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["report_error"], ex.Message);
+        }
+        finally
+        {
+            IsBuilding = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBuild))]
+    private async Task BuildPdfAsync()
+    {
+        if (IsBuilding) return;
+        IsBuilding = true;
+        Status = Loc.Instance["report_building"];
+
+        try
+        {
+            var data = await Task.Run(() => CollectReportData());
+
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "AIO-ST");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
+
+            await Task.Run(() => ReportPdfService.SavePdf(data, path));
+
+            VerdictLines.Clear();
+            foreach (var v in data.Verdict) VerdictLines.Add(v);
+
+            AiReportPath = path;
             Status = string.Format(Loc.Instance["report_saved"], path);
         }
         catch (Exception ex)

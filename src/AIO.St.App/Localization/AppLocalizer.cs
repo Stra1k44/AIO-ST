@@ -242,7 +242,37 @@ public sealed class AppLocalizer : ILocalizer
         ["tray_tooltip_both"] = "AIO-ST — CPU {0}°C / GPU {1}°C",
         ["tray_tooltip_cpu"] = "AIO-ST — CPU {0}°C",
         ["tray_tooltip_gpu"] = "AIO-ST — GPU {0}°C",
-        ["tray_tooltip_none"] = "AIO-ST"
+        ["tray_tooltip_none"] = "AIO-ST",
+
+        // v0.5.0 UI localization
+        ["common_na"] = "н/д",
+        ["dash_health"] = "Здоровье",
+        ["dash_restart_admin"] = "Перезапустить от администратора",
+        ["dash_smart_hint_admin"] = "Счётчики SMART недоступны для этого диска: шина/драйвер не отдают данные (попробуйте CrystalDiskInfo или smartctl).",
+        ["dash_smart_hint_user"] = "Часть SMART-полей недоступна: запустите от имени администратора.",
+        ["verdict_overall_critical"] = "Критические проблемы",
+        ["verdict_overall_warning"] = "Есть замечания",
+        ["verdict_overall_ok"] = "Всё в норме",
+        ["verdict_overall_unknown"] = "Нет данных",
+        ["bench_desc"] = "Бенчмарк — замер скорости: CPU Single/Multi — млн операций/с (Mops), Память — MB/s копирования, Диск — MB/s записи/чтения 256 МБ, GPU — fps OpenGL. Больше = лучше. Сравнивайте результаты до/после изменений (апгрейд, драйверы, настройки) — абсолютные цифры зависят от железа.",
+        ["bench_more_better"] = "Больше = лучше",
+        ["bench_latency_hint"] = "Memory Latency: меньше = лучше",
+        ["bench_history_title"] = "История / сравнение",
+        ["bench_prev"] = "Прошлый",
+        ["bench_current"] = "Текущий",
+        ["bench_delta"] = "Изменение",
+        ["bench_hist_empty"] = "Сохранённых замеров пока нет — нажмите «Запустить бенчмарк»",
+        ["bench_hist_latest_no_prev"] = "Последний сохранённый замер: {0} — прошлого замера нет",
+        ["bench_hist_latest_prev"] = "Последний сохранённый замер: {0} — сравнение с замером от {1}",
+        ["bench_hist_save_error"] = "Замер выполнен, но сохранить историю не удалось: {0}",
+        ["bench_hist_saved_no_prev"] = "Замер сохранён: {0} — прошлого замера не было",
+        ["bench_hist_saved_prev"] = "Замер сохранён: {0} — сравнение с прошлым замером от {1}",
+        ["settings_poll_label"] = "Интервал опроса датчиков, мс (1000 = 1 секунда)",
+        ["settings_poll_hint"] = "500 мс = 0,5 с · 1000 мс = 1 с · 2000 мс = 2 с",
+        ["settings_theme_line"] = "Тема: тёмная",
+        ["poll_500"] = "500 мс (0,5 с)",
+        ["poll_1000"] = "1000 мс (1 с)",
+        ["poll_2000"] = "2000 мс (2 с)"
     };
 
     private static readonly Dictionary<string, string> En = new()
@@ -452,7 +482,7 @@ public sealed class AppLocalizer : ILocalizer
 
         ["settings_title"] = "Settings",
         ["settings_language"] = "Interface language",
-        ["settings_lang_ru"] = "Русский",
+        ["settings_lang_ru"] = "Russian",
         ["settings_lang_en"] = "English",
         ["settings_theme"] = "Theme",
         ["settings_theme_dark"] = "Dark",
@@ -475,7 +505,62 @@ public sealed class AppLocalizer : ILocalizer
         ["tray_tooltip_both"] = "AIO-ST — CPU {0}°C / GPU {1}°C",
         ["tray_tooltip_cpu"] = "AIO-ST — CPU {0}°C",
         ["tray_tooltip_gpu"] = "AIO-ST — GPU {0}°C",
-        ["tray_tooltip_none"] = "AIO-ST"
+        ["tray_tooltip_none"] = "AIO-ST",
+
+        // v0.5.0 UI localization
+        ["common_na"] = "n/a",
+        ["dash_health"] = "Health",
+        ["dash_restart_admin"] = "Restart as administrator",
+        ["dash_smart_hint_admin"] = "SMART counters are unavailable for this drive: the bus/driver does not report them (try CrystalDiskInfo or smartctl).",
+        ["dash_smart_hint_user"] = "Some SMART fields are unavailable: run as administrator.",
+        ["verdict_overall_critical"] = "Critical issues",
+        ["verdict_overall_warning"] = "Issues found",
+        ["verdict_overall_ok"] = "All good",
+        ["verdict_overall_unknown"] = "No data",
+        ["bench_desc"] = "Benchmark — speed measurement: CPU Single/Multi — million operations/s (Mops), Memory — MB/s copy, Disk — MB/s write/read of 256 MB, GPU — OpenGL fps. Higher = better. Compare results before/after changes (upgrade, drivers, settings) — absolute numbers depend on your hardware.",
+        ["bench_more_better"] = "Higher = better",
+        ["bench_latency_hint"] = "Memory Latency: lower = better",
+        ["bench_history_title"] = "History / comparison",
+        ["bench_prev"] = "Previous",
+        ["bench_current"] = "Current",
+        ["bench_delta"] = "Change",
+        ["bench_hist_empty"] = "No saved measurements yet — click “Run benchmark”",
+        ["bench_hist_latest_no_prev"] = "Latest saved measurement: {0} — no previous measurement",
+        ["bench_hist_latest_prev"] = "Latest saved measurement: {0} — compared with measurement from {1}",
+        ["bench_hist_save_error"] = "Measurement finished, but saving history failed: {0}",
+        ["bench_hist_saved_no_prev"] = "Measurement saved: {0} — no previous measurement",
+        ["bench_hist_saved_prev"] = "Measurement saved: {0} — compared with previous measurement from {1}",
+        ["settings_poll_label"] = "Sensor polling interval, ms (1000 = 1 second)",
+        ["settings_poll_hint"] = "500 ms = 0.5 s · 1000 ms = 1 s · 2000 ms = 2 s",
+        ["settings_theme_line"] = "Theme: dark",
+        ["poll_500"] = "500 ms (0.5 s)",
+        ["poll_1000"] = "1000 ms (1 s)",
+        ["poll_2000"] = "2000 ms (2 s)"
+    };
+
+    // VerdictService (AIO.St.Stress) returns Russian Area/Title strings; translate them
+    // in the App layer when the UI culture is English. Detail is left as returned.
+    private static readonly Dictionary<string, string> VerdictEn = new(StringComparer.Ordinal)
+    {
+        ["SMART"] = "SMART",
+        ["Стресс-тесты"] = "Stress tests",
+        ["Датчики"] = "Sensors",
+        ["Журнал событий"] = "Event log",
+        ["Устройства"] = "Devices",
+        ["Нет данных"] = "No data",
+        ["Ошибка оценки"] = "Evaluation error",
+        ["OK"] = "OK",
+        ["WHEA-Logger"] = "WHEA-Logger",
+        ["Проблемные устройства"] = "Problem devices",
+        ["Диск"] = "Disk",
+        ["Память"] = "Memory",
+        ["Питание"] = "Power",
+        ["Сеть"] = "Network",
+        ["Вентилятор"] = "Fan",
+        ["Критическое состояние"] = "Critical state",
+        ["Есть замечания"] = "Issues found",
+        ["критическая проблема"] = "critical issue",
+        ["замечание"] = "issue"
     };
 
     static AppLocalizer()
@@ -529,9 +614,19 @@ public sealed class AppLocalizer : ILocalizer
         }
     }
 
+    public const string VerdictAreaPrefix = "\u0001area:";
+    public const string VerdictTitlePrefix = "\u0001title:";
+
+    public static string VerdictAreaKey(string? area) => VerdictAreaPrefix + (area ?? string.Empty);
+    public static string VerdictTitleKey(string? title) => VerdictTitlePrefix + (title ?? string.Empty);
+
     public string L(string key)
     {
         if (string.IsNullOrEmpty(key)) return string.Empty;
+        if (key.StartsWith(VerdictAreaPrefix, StringComparison.Ordinal))
+            return VerdictArea(key[VerdictAreaPrefix.Length..]);
+        if (key.StartsWith(VerdictTitlePrefix, StringComparison.Ordinal))
+            return VerdictTitle(key[VerdictTitlePrefix.Length..]);
         var dict = _culture == "en" ? En : Ru;
         if (dict.TryGetValue(key, out var value)) return value;
         if (_core is not null)
@@ -547,4 +642,33 @@ public sealed class AppLocalizer : ILocalizer
     }
 
     public string this[string key] => L(key);
+
+    /// <summary>Translates a VerdictService area name for the current UI culture.</summary>
+    public string VerdictArea(string? area)
+    {
+        if (_culture != "en" || string.IsNullOrEmpty(area)) return area ?? string.Empty;
+        return VerdictEn.TryGetValue(area, out var en) ? en : area;
+    }
+
+    /// <summary>
+    /// Translates a VerdictService item title (exact match or "prefix — suffix"),
+    /// e.g. "Память — критическая проблема" → "Memory — critical issue".
+    /// Unknown model names are kept as-is.
+    /// </summary>
+    public string VerdictTitle(string? title)
+    {
+        if (_culture != "en" || string.IsNullOrEmpty(title)) return title ?? string.Empty;
+        if (VerdictEn.TryGetValue(title, out var en)) return en;
+        const string sep = " — ";
+        var idx = title.IndexOf(sep, StringComparison.Ordinal);
+        if (idx > 0)
+        {
+            var left = title[..idx];
+            var right = title[(idx + sep.Length)..];
+            var leftTr = VerdictEn.TryGetValue(left, out var l) ? l : left;
+            var rightTr = VerdictEn.TryGetValue(right, out var r) ? r : right;
+            return leftTr + sep + rightTr;
+        }
+        return title;
+    }
 }

@@ -166,7 +166,7 @@ public partial class StressViewModel : ObservableObject
     {
         _runner = runner;
         _sensors = sensors;
-        Status = Loc.Instance["stress_idle"];
+        SetStatusKey("stress_idle");
         BuildOptions();
 
         _liveIntervalMs = ReadPollInterval();
@@ -178,7 +178,19 @@ public partial class StressViewModel : ObservableObject
         _liveTimer.Start();
         _ = LiveTickAsync();
 
-        Loc.Instance.PropertyChanged += (_, _) => BuildOptions();
+        Loc.Instance.PropertyChanged += (_, _) =>
+        {
+            BuildOptions();
+            if (_statusKey is not null) Status = Loc.Instance[_statusKey];
+        };
+    }
+
+    private string? _statusKey;
+
+    private void SetStatusKey(string key)
+    {
+        _statusKey = key;
+        Status = Loc.Instance[key];
     }
 
     private static int ReadPollInterval()
@@ -273,6 +285,8 @@ public partial class StressViewModel : ObservableObject
         var prevCustom = SelectedDuration?.IsCustom == true;
         var prevDuration = SelectedDuration?.Minutes ?? 15;
         var prevSeries = SelectedSeries?.Key ?? "both";
+        var prevProfileNameText = ProfileName;
+        var prevProfileTitle = SelectedProfile?.Title;
 
         Kinds.Clear();
         IReadOnlyList<StressKind> supported;
@@ -295,6 +309,12 @@ public partial class StressViewModel : ObservableObject
             : Durations.FirstOrDefault(x => !x.IsCustom && x.Minutes == prevDuration) ?? Durations.FirstOrDefault();
 
         BuildProfiles();
+        // Built-in profile titles are localized: keep the profile name box in sync with the UI language.
+        if (SelectedProfile is { IsBuiltIn: true }
+            && string.Equals(prevProfileNameText, prevProfileTitle, StringComparison.Ordinal))
+        {
+            ProfileName = SelectedProfile.Title;
+        }
 
         SeriesOptions.Clear();
         SeriesOptions.Add(new ChartSeriesOption("both", Loc.Instance["stress_series_both"]));
@@ -669,7 +689,7 @@ public partial class StressViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         IsRunning = true;
-        Status = Loc.Instance["stress_running"];
+        SetStatusKey("stress_running");
         var tempText = maxTemp > 0
             ? maxTemp.ToString("0.#", CultureInfo.CurrentCulture) + " °C"
             : Loc.Instance["stress_no_limit"];
@@ -699,20 +719,21 @@ public partial class StressViewModel : ObservableObject
             if (!ct.IsCancellationRequested)
             {
                 Progress = 100;
-                Status = Loc.Instance["stress_done"];
+                SetStatusKey("stress_done");
             }
             else
             {
-                Status = Loc.Instance["stress_cancelled"];
+                SetStatusKey("stress_cancelled");
             }
         }
         catch (OperationCanceledException)
         {
-            Status = Loc.Instance["stress_cancelled"];
+            SetStatusKey("stress_cancelled");
             AddLog(Status);
         }
         catch (Exception ex)
         {
+            _statusKey = null;
             Status = string.Format(Loc.Instance["stress_error"], ex.Message);
             AddLog(Status);
         }

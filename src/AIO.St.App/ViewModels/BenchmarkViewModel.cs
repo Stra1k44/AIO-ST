@@ -34,10 +34,42 @@ public partial class BenchmarkViewModel : ObservableObject
 
     [ObservableProperty] private string _historyCaption = string.Empty;
 
+    private string? _statusKey;
+    private object[]? _statusArgs;
+    private string? _historyKey;
+    private object[]? _historyArgs;
+
     public BenchmarkViewModel()
     {
-        Status = Loc.Instance["common_ready"];
+        SetStatus("common_ready");
         LoadLatestSaved();
+        Loc.Instance.PropertyChanged += (_, _) => OnLanguageChanged();
+    }
+
+    private void SetStatus(string key, params object[] args)
+    {
+        _statusKey = key;
+        _statusArgs = args;
+        Status = args.Length == 0 ? Loc.Instance[key] : string.Format(Loc.Instance[key], args);
+    }
+
+    private void SetHistoryCaption(string key, params object[] args)
+    {
+        _historyKey = key;
+        _historyArgs = args;
+        HistoryCaption = args.Length == 0 ? Loc.Instance[key] : string.Format(Loc.Instance[key], args);
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_historyKey is not null)
+            HistoryCaption = _historyArgs is { Length: > 0 } ha
+                ? string.Format(Loc.Instance[_historyKey], ha)
+                : Loc.Instance[_historyKey];
+        if (_statusKey is not null)
+            Status = _statusArgs is { Length: > 0 } sa
+                ? string.Format(Loc.Instance[_statusKey], sa)
+                : Loc.Instance[_statusKey];
     }
 
     private bool CanRun() => !IsRunning;
@@ -47,7 +79,7 @@ public partial class BenchmarkViewModel : ObservableObject
     {
         if (IsRunning) return;
         IsRunning = true;
-        Status = Loc.Instance["bench_running"];
+        SetStatus("bench_running");
         Results.Clear();
 
         try
@@ -57,11 +89,11 @@ public partial class BenchmarkViewModel : ObservableObject
             foreach (var r in list) Results.Add(r);
             AppState.AddBenchmarks(list);
             UpdateHistoryAfterRun(list);
-            Status = Loc.Instance["bench_done"];
+            SetStatus("bench_done");
         }
         catch (Exception ex)
         {
-            Status = string.Format(Loc.Instance["bench_error"], ex.Message);
+            SetStatus("bench_error", ex.Message);
         }
         finally
         {
@@ -75,7 +107,7 @@ public partial class BenchmarkViewModel : ObservableObject
         HistoryRows.Clear();
         if (recent.Count == 0)
         {
-            HistoryCaption = "Сохранённых замеров пока нет — нажмите «Запустить бенчмарк»";
+            SetHistoryCaption("bench_hist_empty");
             return;
         }
 
@@ -92,8 +124,10 @@ public partial class BenchmarkViewModel : ObservableObject
         var when = latest.SavedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture)
                    ?? latest.FileName;
         HistoryCaption = previous is null
-            ? $"Последний сохранённый замер: {when} — прошлого замера нет"
-            : $"Последний сохранённый замер: {when} — сравнение с замером от {FormatWhen(previous)}";
+            ? FormatHistory("bench_hist_latest_no_prev", when)
+            : FormatHistory("bench_hist_latest_prev", when, FormatWhen(previous));
+        _historyKey = previous is null ? "bench_hist_latest_no_prev" : "bench_hist_latest_prev";
+        _historyArgs = previous is null ? new object[] { when } : new object[] { when, FormatWhen(previous) };
     }
 
     private void UpdateHistoryAfterRun(IReadOnlyList<BenchmarkResult> current)
@@ -117,12 +151,15 @@ public partial class BenchmarkViewModel : ObservableObject
         }
 
         if (saveError is not null)
-            HistoryCaption = $"Замер выполнен, но сохранить историю не удалось: {saveError}";
+            SetHistoryCaption("bench_hist_save_error", saveError);
         else if (previous is null)
-            HistoryCaption = $"Замер сохранён: {Path.GetFileName(savedPath)} — прошлого замера не было";
+            SetHistoryCaption("bench_hist_saved_no_prev", Path.GetFileName(savedPath ?? string.Empty));
         else
-            HistoryCaption = $"Замер сохранён: {Path.GetFileName(savedPath)} — сравнение с прошлым замером от {FormatWhen(previous)}";
+            SetHistoryCaption("bench_hist_saved_prev", Path.GetFileName(savedPath ?? string.Empty), FormatWhen(previous));
     }
+
+    private static string FormatHistory(string key, params object[] args) =>
+        args.Length == 0 ? Loc.Instance[key] : string.Format(Loc.Instance[key], args);
 
     private static Dictionary<string, double> BuildPrevMap(BenchSnapshot? snapshot)
     {
@@ -157,12 +194,26 @@ public partial class BenchmarkViewModel : ObservableObject
         else
         {
             var pct = (score - prev.Value) / prev.Value * 100.0;
-            if (pct > 0.05)
-                delta = "↑ +" + pct.ToString("0.0", culture) + " %";
-            else if (pct < -0.05)
-                delta = "↓ " + pct.ToString("0.0", culture) + " %";
-            else
+            // Memory Latency is measured in ns: lower is better, so the arrow meaning is inverted.
+            bool lowerIsBetter = name.IndexOf("Latency", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Math.Abs(pct) <= 0.05)
+            {
                 delta = "—";
+            }
+            else if (lowerIsBetter)
+            {
+                if (pct < 0)
+                    delta = "↑ +" + (-pct).ToString("0.0", culture) + " %";
+                else
+                    delta = "↓ -" + pct.ToString("0.0", culture) + " %";
+            }
+            else
+            {
+                if (pct > 0)
+                    delta = "↑ +" + pct.ToString("0.0", culture) + " %";
+                else
+                    delta = "↓ " + pct.ToString("0.0", culture) + " %";
+            }
         }
 
         return new BenchmarkHistoryRow

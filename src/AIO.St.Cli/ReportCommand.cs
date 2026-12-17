@@ -10,7 +10,7 @@ using AIO.St.Stress.Models;
 
 namespace AIO.St.Cli;
 
-/// <summary>Команда report: сбор ReportData и сохранение отчёта (HTML, AI Markdown или JSON).</summary>
+/// <summary>Команда report: сбор ReportData и сохранение отчёта (HTML, PDF, AI Markdown или JSON).</summary>
 internal static class ReportCommand
 {
     private const int EventsDays = 7;
@@ -26,7 +26,7 @@ internal static class ReportCommand
             map.Errors.Add("не указан обязательный параметр '--out <path>'");
         }
 
-        // Формат отчёта: --format md|html|json, --ai = алиас --format md,
+        // Формат отчёта: --format md|html|json|pdf, --ai = алиас --format md,
         // иначе формат определяется по расширению --out.
         string format = "";
         if (map.Has("ai"))
@@ -51,8 +51,11 @@ internal static class ReportCommand
                     case "json":
                         format = "json";
                         break;
+                    case "pdf":
+                        format = "pdf";
+                        break;
                     default:
-                        map.Errors.Add($"параметр '--format': неизвестный формат '{rawFormat}' (допустимо: md | html | json)");
+                        map.Errors.Add($"параметр '--format': неизвестный формат '{rawFormat}' (допустимо: md | html | json | pdf)");
                         break;
                 }
             }
@@ -203,6 +206,10 @@ internal static class ReportCommand
         {
             IReportService report = new ReportService();
             report.SaveHtml(data, fullPath);
+        }
+        else if (format == "pdf")
+        {
+            ReportPdfService.SavePdf(data, fullPath);
         }
         else
         {
@@ -382,6 +389,8 @@ internal static class ReportCommand
                 return "md";
             case ".json":
                 return "json";
+            case ".pdf":
+                return "pdf";
             default:
                 return "html";
         }

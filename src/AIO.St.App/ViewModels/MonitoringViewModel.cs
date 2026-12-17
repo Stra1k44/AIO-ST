@@ -79,7 +79,11 @@ public partial class MonitoringViewModel : ObservableObject
         _timer.Tick += OnTick;
         _timer.Start();
         _ = TickAsync();
-        Loc.Instance.PropertyChanged += (_, _) => UpdateCountText();
+        Loc.Instance.PropertyChanged += (_, _) =>
+        {
+            UpdateCountText();
+            if (!HasSensors) Status = Loc.Instance["mon_no_sensors"];
+        };
     }
 
     private void OnTick(object? sender, EventArgs e)

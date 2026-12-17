@@ -37,17 +37,18 @@ public sealed class SmartRow
     {
         bool na = CountersUnavailable(s);
         bool temp = s.TemperatureC > 0;
+        var naText = Loc.Instance["common_na"];
         return new SmartRow
         {
             Model = s.Model ?? "",
             MediaType = string.IsNullOrWhiteSpace(s.MediaType) ? "—" : s.MediaType,
             SizeGb = s.SizeGb > 0 ? s.SizeGb.ToString() : "—",
             Health = string.IsNullOrWhiteSpace(s.Health) ? "—" : s.Health,
-            PowerOnHours = s.PowerOnHours < 0 ? "—" : na ? "н/д" : s.PowerOnHours.ToString(),
-            Wear = na ? "н/д" : $"{s.Wear}%",
-            ReadErrors = s.ReadErrors < 0 ? "—" : na ? "н/д" : s.ReadErrors.ToString(),
-            WriteErrors = s.WriteErrors < 0 ? "—" : na ? "н/д" : s.WriteErrors.ToString(),
-            TemperatureC = temp ? $"{s.TemperatureC} °C" : na ? "н/д" : "—"
+            PowerOnHours = s.PowerOnHours < 0 ? "—" : na ? naText : s.PowerOnHours.ToString(),
+            Wear = na ? naText : $"{s.Wear}%",
+            ReadErrors = s.ReadErrors < 0 ? "—" : na ? naText : s.ReadErrors.ToString(),
+            WriteErrors = s.WriteErrors < 0 ? "—" : na ? naText : s.WriteErrors.ToString(),
+            TemperatureC = temp ? $"{s.TemperatureC} °C" : na ? naText : "—"
         };
     }
 }
@@ -83,8 +84,12 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private bool _hasEvents;
     [ObservableProperty] private bool _smartCountersUnavailable;
 
-    [ObservableProperty] private string _verdictSummary = "Нет данных";
+    [ObservableProperty] private string _verdictSummary = string.Empty;
     [ObservableProperty] private VerdictStatus _verdictStatus = VerdictStatus.Unknown;
+
+    private List<SmartInfo> _rawSmart = new();
+    private List<VerdictItem> _rawVerdict = new();
+    private string? _statusKey;
 
     public DashboardViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, ISensorService sensors)
     {
@@ -92,7 +97,35 @@ public partial class DashboardViewModel : ObservableObject
         _smart = smart;
         _events = events;
         _sensors = sensors;
+        VerdictSummary = Loc.Instance[VerdictSummaryKey(VerdictStatus)];
+        Loc.Instance.PropertyChanged += (_, _) => OnLanguageChanged();
         _ = RefreshAsync();
+    }
+
+    private static string VerdictSummaryKey(VerdictStatus status) => status switch
+    {
+        VerdictStatus.Critical => "verdict_overall_critical",
+        VerdictStatus.Warning => "verdict_overall_warning",
+        VerdictStatus.Ok => "verdict_overall_ok",
+        _ => "verdict_overall_unknown"
+    };
+
+    private void SetStatusKey(string key)
+    {
+        _statusKey = key;
+        Status = Loc.Instance[key];
+    }
+
+    private void OnLanguageChanged()
+    {
+        try { ApplyVerdict(); } catch { /* ignore */ }
+        try { RebuildSmart(); } catch { /* ignore */ }
+        if (_statusKey is not null)
+        {
+            try { Status = Loc.Instance[_statusKey]; } catch { /* ignore */ }
+        }
+        OnPropertyChanged(nameof(SmartHint));
+        OnPropertyChanged(nameof(ShowRestartAsAdmin));
     }
 
     [RelayCommand]
@@ -100,7 +133,7 @@ public partial class DashboardViewModel : ObservableObject
     {
         if (IsBusy) return;
         IsBusy = true;
-        Status = Loc.Instance["common_loading"];
+        SetStatusKey("common_loading");
 
         try
         {
@@ -111,7 +144,7 @@ public partial class DashboardViewModel : ObservableObject
             });
 
             if (hw is not null) ApplyHardware(hw);
-            else Status = Loc.Instance["dash_load_failed"];
+            else SetStatusKey("dash_load_failed");
 
             var smart = await Task.Run(() =>
             {
@@ -119,17 +152,8 @@ public partial class DashboardViewModel : ObservableObject
                 catch { return new List<SmartInfo>(); }
             });
 
-            SmartItems.Clear();
-            bool anyUnavailable = false;
-            foreach (var s in smart)
-            {
-                if (s is null) continue;
-                SmartItems.Add(SmartRow.From(s));
-                if (SmartRow.CountersUnavailable(s)) anyUnavailable = true;
-            }
-            HasSmart = SmartItems.Count > 0;
-            SmartCountersUnavailable = anyUnavailable;
-            OnSmartAvailabilityChanged();
+            _rawSmart = smart;
+            RebuildSmart();
 
             var ev = await Task.Run(() =>
             {
@@ -180,15 +204,15 @@ public partial class DashboardViewModel : ObservableObject
                 verdict = new List<VerdictItem>();
             }
 
-            VerdictItems.Clear();
-            foreach (var v in verdict) VerdictItems.Add(v);
+            _rawVerdict = verdict;
             VerdictStatus = VerdictService.Aggregate(verdict);
-            VerdictSummary = VerdictService.OverallTitle(VerdictStatus);
+            ApplyVerdict();
 
-            if (hw is not null) Status = Loc.Instance["common_ready"];
+            if (hw is not null) SetStatusKey("common_ready");
         }
         catch (Exception ex)
         {
+            _statusKey = null;
             Status = ex.Message;
         }
         finally
@@ -214,11 +238,43 @@ public partial class DashboardViewModel : ObservableObject
 
     /// <summary>Текст подсказки под таблицей SMART (разный для админа и обычного запуска).</summary>
     public string SmartHint => IsAdministrator
-        ? "Счётчики SMART недоступны для этого диска: шина/драйвер не отдают данные (попробуйте CrystalDiskInfo или smartctl)."
-        : "Часть SMART-полей недоступна: запустите от имени администратора.";
+        ? Loc.Instance["dash_smart_hint_admin"]
+        : Loc.Instance["dash_smart_hint_user"];
 
     /// <summary>Кнопку «Перезапустить от администратора» показываем только если мы не админ.</summary>
     public bool ShowRestartAsAdmin => SmartCountersUnavailable && !IsAdministrator;
+
+    private void RebuildSmart()
+    {
+        SmartItems.Clear();
+        bool anyUnavailable = false;
+        foreach (var s in _rawSmart)
+        {
+            if (s is null) continue;
+            SmartItems.Add(SmartRow.From(s));
+            if (SmartRow.CountersUnavailable(s)) anyUnavailable = true;
+        }
+        HasSmart = SmartItems.Count > 0;
+        SmartCountersUnavailable = anyUnavailable;
+        OnSmartAvailabilityChanged();
+    }
+
+    private void ApplyVerdict()
+    {
+        VerdictItems.Clear();
+        foreach (var v in _rawVerdict)
+        {
+            if (v is null) continue;
+            VerdictItems.Add(new VerdictItem
+            {
+                Area = Loc.Instance[AppLocalizer.VerdictAreaKey(v.Area)],
+                Status = v.Status,
+                Title = Loc.Instance[AppLocalizer.VerdictTitleKey(v.Title)],
+                Detail = v.Detail
+            });
+        }
+        VerdictSummary = Loc.Instance[VerdictSummaryKey(VerdictStatus)];
+    }
 
     private void OnSmartAvailabilityChanged()
     {

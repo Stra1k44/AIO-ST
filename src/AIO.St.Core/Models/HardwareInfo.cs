@@ -21,4 +21,5 @@ public sealed class HardwareInfo
     public string HostName = "";
     public string Devices = "";        // "Class | Name | Status; ..." (PnP, significant classes)
     public string ProblemDevices = ""; // "Class | Name | ErrorCode; ..." (ConfigManagerErrorCode != 0)
+    public string Drivers = "";        // "DeviceName | DriverVersion | DriverProvider | DriverDate; ..." (Win32_PnPSignedDriver)
 }

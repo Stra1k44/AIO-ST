@@ -104,9 +104,9 @@ internal static class Program
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)
         --instr <набор>    auto | sse2 | avx | avx2 | fma (по умолчанию auto)
         --json             результат в JSON
-  report --out <path> [--stress cpu:60] [--format md|html|json] [--ai]
+  report --out <path> [--stress cpu:60] [--format md|html|json|pdf] [--ai]
                                           собрать отчёт (Hardware, SMART, Events, Stress);
-                                          формат: --format или по расширению (.md/.json/.html);
+                                          формат: --format или по расширению (.md/.json/.html/.pdf);
                                           --ai — алиас --format md (отчёт для ИИ)
   bench [--what cpu|mem|disk|gpu|aes|sha|latency|rand|all]
                                           бенчмарки (по умолчанию все):

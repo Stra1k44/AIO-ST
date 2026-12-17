@@ -1,0 +1,29 @@
+<Window x:Class="AIO.St.App.Views.OsdWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AIO-ST OSD"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        FontFamily="Segoe UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Border Background="#CC101418"
+            CornerRadius="8"
+            Padding="14,6"
+            Cursor="SizeAll"
+            MouseLeftButtonDown="OnMouseLeftButtonDown">
+        <TextBlock x:Name="OsdText"
+                   Text="CPU —"
+                   Foreground="#FFFFFF"
+                   FontSize="13"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center" />
+    </Border>
+</Window>

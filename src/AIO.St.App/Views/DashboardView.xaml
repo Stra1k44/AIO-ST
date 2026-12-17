@@ -17,7 +17,7 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <Grid Margin="0,0,0,10">
-                        <TextBlock Text="Здоровье" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding [dash_health], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Ellipse Width="11" Height="11" Margin="0,0,8,0" VerticalAlignment="Center">
                                 <Ellipse.Style>
@@ -176,7 +176,7 @@
                             <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center"
                                        Foreground="{StaticResource WarningBrush}"
                                        Text="{Binding SmartHint}" />
-                            <Button Grid.Column="1" Content="Перезапустить от администратора" Margin="12,0,0,0"
+                            <Button Grid.Column="1" Content="{Binding [dash_restart_admin], Source={x:Static loc:Loc.Instance}}" Margin="12,0,0,0"
                                                                 Visibility="{Binding ShowRestartAsAdmin, Converter={StaticResource BoolToVis}}"
                                                                 Command="{Binding RestartAsAdminCommand}" />
                         </Grid>

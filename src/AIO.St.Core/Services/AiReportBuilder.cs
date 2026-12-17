@@ -45,6 +45,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
             AppendAiInstructions(sb);
             AppendSystem(sb, data);
             AppendDevices(sb, data);
+            AppendDrivers(sb, data);
             AppendSmart(sb, data);
             AppendEvents(sb, data);
             AppendStress(sb, data);
@@ -186,6 +187,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
                     HostName = hw.HostName ?? "",
                     Devices = hw.Devices ?? "",
                     ProblemDevices = hw.ProblemDevices ?? "",
+                    Drivers = hw.Drivers ?? "",
                 },
                 Smart = smart,
                 Events = new
@@ -345,6 +347,46 @@ public sealed class AiReportBuilder : IAiReportBuilder
             if (problems.Count > brief.Count) sb.Append("; … ещё ").Append((problems.Count - brief.Count).ToString(Inv));
             sb.Append("\n\n");
         }
+    }
+
+    private const int MaxDriverRows = 40;
+
+    private static void AppendDrivers(StringBuilder sb, ReportData data)
+    {
+        var hw = data.Hardware ?? new HardwareInfo();
+        sb.Append("## Драйверы\n\n");
+
+        var drivers = SplitList(hw.Drivers);
+        if (drivers.Count == 0)
+        {
+            sb.Append("Нет данных.\n\n");
+            return;
+        }
+
+        sb.Append("| Устройство | Версия | Поставщик | Дата |\n");
+        sb.Append("|---|---|---|---|\n");
+        int rendered = 0;
+        foreach (var raw in drivers)
+        {
+            if (rendered >= MaxDriverRows) break;
+            var parts = SplitParts(raw);
+            string name = parts.Count > 0 ? parts[0] : "";
+            string version = parts.Count > 1 ? parts[1] : "";
+            string provider = parts.Count > 2 ? parts[2] : "";
+            string date = parts.Count > 3 ? parts[3] : "";
+            sb.Append("| ").Append(Cell(name))
+              .Append(" | ").Append(Cell(version))
+              .Append(" | ").Append(Cell(provider))
+              .Append(" | ").Append(Cell(date))
+              .Append(" |\n");
+            rendered++;
+        }
+        if (drivers.Count > rendered)
+        {
+            sb.Append("\n… ещё ").Append((drivers.Count - rendered).ToString(Inv)).Append(" (показаны первые ")
+              .Append(rendered.ToString(Inv)).Append(")\n");
+        }
+        sb.Append('\n');
     }
 
     private static List<string> SplitList(string? value)
@@ -616,6 +658,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
                "## Система\n\nНет данных.\n\n" +
                "## SMART\n\nНет данных.\n\n" +
                "## Устройства\n\nНет данных.\n\n" +
+               "## Драйверы\n\nНет данных.\n\n" +
                "## Журнал событий (7 дней)\n\nНет данных.\n\n" +
                "## Стресс-тесты\n\nНет данных.\n\n" +
                "## Бенчмарки\n\nНет данных.\n\n" +
