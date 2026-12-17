@@ -5,7 +5,11 @@
     <RootNamespace>AIO.St.App</RootNamespace>
     <AssemblyName>AIO.St.App</AssemblyName>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\App.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\App.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
   </ItemGroup>

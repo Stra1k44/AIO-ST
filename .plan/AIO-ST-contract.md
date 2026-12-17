@@ -205,3 +205,38 @@ aio-st bench [--what cpu|mem|disk]
 ## Запреты
 
 - Не добавлять NuGet-пакеты вне списка. Не менять чужие файлы и `*.csproj`/`.sln`/`.plan`. Не коммитить (git — оркестратор). Не трогать ничего вне `C:\Users\tarasov\hermesgenius\aio-st`. Не использовать символы-плейсхолдеры шаблонов в ответах. Ошибки не глотать молча: логировать в `Summary`/stderr.
+
+---
+
+# AIO-ST v0.2 — отчёт для ИИ (AI Report)
+
+Цель: пользователь нажимает кнопку/команду и получает **один файл** (Markdown `.md`), который отдаёт своему ИИ-ассистенту: тот анализирует и отвечает, что не так с ПК.
+
+## Core (namespace `AIO.St.Core.Services`)
+
+```csharp
+public interface IAiReportBuilder {
+    string BuildMarkdown(ReportData data);   // человекочитаемый .md с инструкцией для ИИ
+    string BuildJson(ReportData data);       // компактный машинный JSON (валидный)
+    void Save(ReportData data, string path, bool json = false);
+}
+```
+Реализация `AiReportBuilder` (namespace AIO.St.Core.Services). Структура Markdown:
+1. `# AIO-ST Diagnostic Report` + дата.
+2. Блок `<!-- ai-instructions --> ... <!-- /ai-instructions -->` с русским промптом: «Ты — опытный инженер-диагност ПК. Ниже отчёт AIO-ST (железо, SMART, журнал событий, стресс-тесты, бенчмарки). Проанализируй и ответь по-русски: 1) признаки неисправности (перегрев, троттлинг, ошибки тестов, деградация диска, нестабильность питания/сети) с цифрами; 2) насколько данным можно верить (чего не хватает); 3) что проверить/сделать дальше. Не выдумывай отсутствующих данных.»
+3. `## Система` — из `HardwareInfo` (HostName, OsCaption+OsBuild, Board, BIOS, CPU, RAM+RamModules, Disks, Gpus).
+4. `## SMART` — таблица (Модель | Тип | Объём ГБ | Здоровье | Часы | Износ % | Ошибки чт. | Ошибки зап. | Темп. °C) или «нет данных».
+5. `## Журнал событий (N дней)` — ошибок/предупреждений, топ провайдеров, таблица до 15 последних (Время | Провайдер | Уровень | Сообщение обрезано до 200 симв.).
+6. `## Стресс-тесты` — по каждому `StressResult`: заголовок `### <KindLabel> (<длительность>) — <Summary>`, затем `- Температура: min / avg / max °C (лимит)`, `- Загрузка CPU avg %`, `- Частота CPU avg MHz (min/max)`, `- Пропускная способность: <ThroughputAvg> <ThroughputUnit>`, `- Ошибок: N; остановлен по температуре: да/нет; сэмплов: N`, и сжатый временной ряд: `- Метрики по времени (каждые N-й сэмпл, до 40 точек): t=0.0s 60.1°C 98% 4200MHz; ...` (для Gpu/Vram — ещё GPU load/temp).
+7. `## Бенчмарки` — таблица (Тест | Результат | Ед. | Детали) или «не запускались».
+8. `## Недоступные данные` — примечания: например, CPU-температура/частота/мощность и износ SMART требуют прав администратора; если у StressResult MaxTempC==0 — «температура недоступна».
+9. Конец: `_Отчёт сформирован AIO-ST v<версия> (All-in-One Stress Test)._`
+Экранировать символ `|` в тексте ячеек (`\|`), переносы строк — в пробел.
+
+`BuildJson` — JSON (System.Text.Json, camelCase): `{ generated, app:"AIO-ST", hardware:{...}, smart:[...], events:{totalErrors,totalWarnings,topProviders,items:[{time,provider,level,message}]}, stress:[{kind,durationSec,errors,minTempC,maxTempC,avgTempC,avgCpuLoadPct,avgCpuClockMhz,throughputAvg,throughputUnit,stoppedByTemperature,samples:[{seconds,cpuLoadPct,cpuTempC,cpuClockMhz,cpuPowerW,gpuLoadPct,gpuTempC,ramUsedPct,throughputMbps}]}], benchmarks:[{name,score,unit,details}] }`.
+
+## CLI (`report`)
+`report --out <path> [--stress cpu:60] [--format md|html|json]` — формат: если `--format` не задан, брать из расширения `.md`/`.markdown` → AI-markdown, `.json` → JSON, иначе html. `--ai` — алиас: то же `--format md`.
+
+## App (`ReportView`)
+Кнопка **«Отчёт для ИИ»**: собирает `ReportData` (как для HTML), сохраняет `.md` в `%USERPROFILE%\Documents\AIO-ST\aio-st-report-<yyyyMMdd-HHmm>.md` (папка создаётся), показывает путь в статусе и кнопку «Открыть папку» (explorer `/select,`). Ошибки — в статус, без падения.

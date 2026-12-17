@@ -66,6 +66,70 @@ public class StressTests
     }
 
     [Fact]
+    public void GpuStressEngine_Run_One_Second_Does_Not_Throw()
+    {
+        var engine = new GpuStressEngine();
+        Assert.Equal(StressKind.Gpu, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.Gpu,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Gpu, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 0);
+        Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
+            "GPU тест: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void BenchmarkRunner_RunGpu_Does_Not_Throw_And_Returns_Name()
+    {
+        var runner = new BenchmarkRunner();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        BenchmarkResult? result = null;
+        var ex = Record.Exception(() => result = runner.RunGpu());
+        sw.Stop();
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.False(string.IsNullOrWhiteSpace(result!.Name), "Name не должен быть пустым");
+        Assert.Equal("fps", result.Unit);
+        Assert.True(result.Score >= 0, "Score должен быть >= 0");
+        Assert.False(string.IsNullOrWhiteSpace(result.Details), "Details не должен быть пустым");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30),
+            $"RunGpu должен укладываться в 30 с, фактически {sw.Elapsed.TotalSeconds:0.0} с");
+    }
+
+    [Fact]
+    public void VramStressEngine_Run_One_Second_Does_Not_Throw()
+    {
+        var engine = new VramStressEngine();
+        Assert.Equal(StressKind.Vram, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.Vram,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        var result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Vram, result.Kind);
+        Assert.True(result.Errors >= 0);
+        Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
+            "VRAM тест: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
     public void StressConfig_Has_Contract_Defaults()
     {
         var config = new StressConfig();

@@ -292,7 +292,7 @@ public sealed class HardwareCollector : IHardwareCollector
 
     private static void Warn(string source, Exception ex)
     {
-        try { Console.Error.WriteLine("[AIO-ST] HardwareCollector " + source + ": " + ex.Message); }
+        try { System.Diagnostics.Debug.WriteLine("[AIO-ST] HardwareCollector " + source + ": " + ex.Message); }
         catch { }
     }
 }

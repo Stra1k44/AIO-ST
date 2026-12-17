@@ -7,7 +7,7 @@ using AIO.St.Stress.Models;
 
 namespace AIO.St.Cli;
 
-/// <summary>Команда bench: бенчмарки CPU / памяти / диска (BenchmarkRunner из AIO.St.Stress).</summary>
+/// <summary>Команда bench: бенчмарки CPU / памяти / диска / GPU (BenchmarkRunner из AIO.St.Stress).</summary>
 internal static class BenchCommand
 {
     public static int Run(string[] args, int start)
@@ -30,9 +30,9 @@ internal static class BenchCommand
             what = "mem";
         }
 
-        if (what != "all" && what != "cpu" && what != "mem" && what != "disk")
+        if (what != "all" && what != "cpu" && what != "mem" && what != "disk" && what != "gpu")
         {
-            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk)" + Environment.NewLine + "Подсказка: aio-st help");
+            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk | gpu)" + Environment.NewLine + "Подсказка: aio-st help");
         }
 
         var runner = new BenchmarkRunner();
@@ -49,6 +49,9 @@ internal static class BenchCommand
                 break;
             case "disk":
                 results.Add(Safe(() => runner.RunDisk()));
+                break;
+            case "gpu":
+                results.Add(Safe(runner.RunGpu));
                 break;
             default:
                 try

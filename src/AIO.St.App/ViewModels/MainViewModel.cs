@@ -51,7 +51,7 @@ public partial class MainViewModel : ObservableObject
         {
             vm = page switch
             {
-                "Dashboard" => new DashboardViewModel(_hardware, _smart, _events),
+                "Dashboard" => new DashboardViewModel(_hardware, _smart, _events, _sensors),
                 "Stress" => new StressViewModel(_runner, _sensors),
                 "Benchmark" => new BenchmarkViewModel(),
                 "Monitoring" => new MonitoringViewModel(_sensors),

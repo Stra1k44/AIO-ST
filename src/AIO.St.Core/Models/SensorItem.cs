@@ -6,10 +6,10 @@ namespace AIO.St.Core.Models;
 public sealed class SensorItem
 {
     public string Hardware = "";   // "CPU Package", "GPU Core", "Motherboard"
-    public SensorKind Kind;
-    public string Name = "";
-    public double Value;
-    public string Unit = "";
-    public double Min;
-    public double Max;
+    public SensorKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public double Value { get; set; }
+    public string Unit { get; set; } = "";
+    public double Min { get; set; }
+    public double Max { get; set; }
 }

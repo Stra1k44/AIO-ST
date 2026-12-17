@@ -10,7 +10,7 @@ using AIO.St.Stress.Models;
 
 namespace AIO.St.Cli;
 
-/// <summary>Команда report: сбор ReportData и сохранение HTML-отчёта.</summary>
+/// <summary>Команда report: сбор ReportData и сохранение отчёта (HTML, AI Markdown или JSON).</summary>
 internal static class ReportCommand
 {
     private const int EventsDays = 7;
@@ -18,12 +18,61 @@ internal static class ReportCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
-        map.RejectUnknown("out", "stress");
+        map.RejectUnknown("out", "stress", "format", "ai");
 
         var outPath = map.GetString("out");
         if (!map.Has("out"))
         {
-            map.Errors.Add("не указан обязательный параметр '--out <path.html>'");
+            map.Errors.Add("не указан обязательный параметр '--out <path>'");
+        }
+
+        // Формат отчёта: --format md|html|json, --ai = алиас --format md,
+        // иначе формат определяется по расширению --out.
+        string format = "";
+        if (map.Has("ai"))
+        {
+            map.ExpectFlag("ai");
+        }
+
+        if (map.Has("format"))
+        {
+            var rawFormat = map.GetString("format");
+            if (rawFormat != null)
+            {
+                switch (rawFormat.Trim().ToLowerInvariant())
+                {
+                    case "md":
+                    case "markdown":
+                        format = "md";
+                        break;
+                    case "html":
+                        format = "html";
+                        break;
+                    case "json":
+                        format = "json";
+                        break;
+                    default:
+                        map.Errors.Add($"параметр '--format': неизвестный формат '{rawFormat}' (допустимо: md | html | json)");
+                        break;
+                }
+            }
+        }
+
+        if (map.Has("ai"))
+        {
+            if (format.Length == 0)
+            {
+                format = "md";
+            }
+            else if (format != "md")
+            {
+                map.Errors.Add($"параметр '--ai' несовместим с '--format {format}' (используйте --format md)");
+            }
+        }
+
+        if (format.Length == 0)
+        {
+            format = InferFormat(outPath);
         }
 
         StressKind? stressKind = null;
@@ -135,7 +184,7 @@ internal static class ReportCommand
         // 5. Вердикт.
         data.Verdict = BuildVerdict(data);
 
-        // 6. Сохранение HTML.
+        // 6. Сохранение отчёта в выбранном формате.
         var fullPath = SafeFullPath(outPath!);
         try
         {
@@ -150,8 +199,16 @@ internal static class ReportCommand
             return Cli.Fail(Cli.RuntimeError, "не удалось создать каталог для отчёта: " + ex.Message);
         }
 
-        IReportService report = new ReportService();
-        report.SaveHtml(data, fullPath);
+        if (format == "html")
+        {
+            IReportService report = new ReportService();
+            report.SaveHtml(data, fullPath);
+        }
+        else
+        {
+            IAiReportBuilder ai = new AiReportBuilder();
+            ai.Save(data, fullPath, json: format == "json");
+        }
 
         string sizeText = "";
         try
@@ -304,6 +361,30 @@ internal static class ReportCommand
         }
 
         return verdict;
+    }
+
+    private static string InferFormat(string? path)
+    {
+        string ext = "";
+        try
+        {
+            ext = Path.GetExtension(path ?? string.Empty).ToLowerInvariant();
+        }
+        catch
+        {
+            ext = "";
+        }
+
+        switch (ext)
+        {
+            case ".md":
+            case ".markdown":
+                return "md";
+            case ".json":
+                return "json";
+            default:
+                return "html";
+        }
     }
 
     private static string SafeFullPath(string path)

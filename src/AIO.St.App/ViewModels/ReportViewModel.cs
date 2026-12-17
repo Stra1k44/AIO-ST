@@ -22,6 +22,7 @@ public partial class ReportViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(BuildCommand))]
+    [NotifyCanExecuteChangedFor(nameof(BuildAiReportCommand))]
     private bool _isBuilding;
 
     [ObservableProperty]
@@ -30,6 +31,10 @@ public partial class ReportViewModel : ObservableObject
 
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private string _reportPath = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand))]
+    private string _aiReportPath = string.Empty;
 
     public ReportViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, IReportService report)
     {
@@ -41,6 +46,32 @@ public partial class ReportViewModel : ObservableObject
 
     private bool CanBuild() => !IsBuilding;
     private bool CanOpen() => HasReport && !string.IsNullOrEmpty(ReportPath) && File.Exists(ReportPath);
+    private bool CanOpenFolder() => !string.IsNullOrEmpty(AiReportPath) && File.Exists(AiReportPath);
+
+    private ReportData CollectReportData()
+    {
+        var hw = new HardwareInfo();
+        try { hw = _hardware.Collect() ?? hw; } catch { }
+
+        var smart = new List<SmartInfo>();
+        try { smart = _smart.Collect() ?? smart; } catch { }
+
+        var ev = new EventSummary();
+        try { ev = _events.Collect(7) ?? ev; } catch { }
+
+        var verdict = BuildVerdict(smart, ev);
+
+        return new ReportData
+        {
+            Generated = DateTime.Now,
+            Hardware = hw,
+            Smart = smart,
+            Events = ev,
+            Stress = AppState.SnapshotStress().Cast<object>().ToList(),
+            Benchmarks = AppState.SnapshotBenchmarks().Cast<object>().ToList(),
+            Verdict = verdict
+        };
+    }
 
     [RelayCommand(CanExecute = nameof(CanBuild))]
     private async Task BuildAsync()
@@ -51,30 +82,7 @@ public partial class ReportViewModel : ObservableObject
 
         try
         {
-            var data = await Task.Run(() =>
-            {
-                var hw = new HardwareInfo();
-                try { hw = _hardware.Collect() ?? hw; } catch { }
-
-                var smart = new List<SmartInfo>();
-                try { smart = _smart.Collect() ?? smart; } catch { }
-
-                var ev = new EventSummary();
-                try { ev = _events.Collect(7) ?? ev; } catch { }
-
-                var verdict = BuildVerdict(smart, ev);
-
-                return new ReportData
-                {
-                    Generated = DateTime.Now,
-                    Hardware = hw,
-                    Smart = smart,
-                    Events = ev,
-                    Stress = AppState.SnapshotStress().Cast<object>().ToList(),
-                    Benchmarks = AppState.SnapshotBenchmarks().Cast<object>().ToList(),
-                    Verdict = verdict
-                };
-            });
+            var data = await Task.Run(() => CollectReportData());
 
             var html = _report.BuildHtml(data);
             var path = Path.Combine(Path.GetTempPath(), "aio-st-report.html");
@@ -94,6 +102,60 @@ public partial class ReportViewModel : ObservableObject
         finally
         {
             IsBuilding = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBuild))]
+    private async Task BuildAiReportAsync()
+    {
+        if (IsBuilding) return;
+        IsBuilding = true;
+        Status = Loc.Instance["report_building"];
+
+        try
+        {
+            var data = await Task.Run(() => CollectReportData());
+
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "AIO-ST");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.md");
+
+            var builder = new AiReportBuilder();
+            await Task.Run(() => builder.Save(data, path, json: false));
+
+            VerdictLines.Clear();
+            foreach (var v in data.Verdict) VerdictLines.Add(v);
+
+            AiReportPath = path;
+            Status = string.Format(Loc.Instance["report_ai_saved"], path);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["report_ai_error"], ex.Message);
+        }
+        finally
+        {
+            IsBuilding = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenFolder))]
+    private void OpenFolder()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(AiReportPath) || !File.Exists(AiReportPath)) return;
+            Process.Start(new ProcessStartInfo("explorer.exe")
+            {
+                Arguments = "/select,\"" + AiReportPath + "\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(Loc.Instance["report_ai_error"], ex.Message);
         }
     }
 

@@ -25,8 +25,8 @@ public sealed class SmartService : ISmartService
             var scope = new ManagementScope(Scope);
             try { scope.Connect(); } catch (Exception ex) { Warn("connect", ex); }
 
-            var disks = Query(scope, "SELECT Number, SerialNumber, FriendlyName, Size, Model, HealthStatus FROM MSFT_Disk");
-            var physical = Query(scope, "SELECT FriendlyName, MediaType, Size, HealthStatus, DeviceId, SerialNumber FROM MSFT_PhysicalDisk");
+            var disks = Query(scope, "SELECT Number, SerialNumber, FriendlyName, Size, Model, HealthStatus, BusType FROM MSFT_Disk");
+            var physical = Query(scope, "SELECT FriendlyName, MediaType, BusType, Size, HealthStatus, DeviceId, SerialNumber FROM MSFT_PhysicalDisk");
             var counters = Query(scope, "SELECT DeviceId, Wear, PowerOnHours, ReadErrorsTotal, WriteErrorsTotal, Temperature FROM MSFT_StorageReliabilityCounter");
 
             // Maps used to associate the three WMI classes.
@@ -122,15 +122,26 @@ public sealed class SmartService : ISmartService
 
     private static SmartInfo Build(Dictionary<string, object?> disk, Dictionary<string, object?>? counter)
     {
+        var model = Str(disk, "FriendlyName");
+        if (model.Length == 0) model = Str(disk, "Model");
+
+        var media = MediaTypeName(Num(disk, "MediaType"));
+        if (media.Length == 0 || media == "Unspecified" || media == "SCSI")
+        {
+            // WMI often reports MediaType=Unspecified for NVMe/SATA drives;
+            // MSFT_PhysicalDisk.BusType still tells us the interface type.
+            var bus = BusTypeName(Num(disk, "BusType"));
+            if (bus.Length > 0) media = bus;
+            else if (model.IndexOf("NVMe", StringComparison.OrdinalIgnoreCase) >= 0) media = "NVMe";
+        }
+
         var info = new SmartInfo
         {
-            Model = Str(disk, "FriendlyName"),
-            MediaType = MediaTypeName(Num(disk, "MediaType")),
+            Model = model,
+            MediaType = media,
             SizeGb = SizeToGb(Num(disk, "Size")),
             Health = HealthName(Num(disk, "HealthStatus"))
         };
-
-        if (info.Model.Length == 0) info.Model = Str(disk, "Model");
 
         if (counter != null)
         {
@@ -151,6 +162,17 @@ public sealed class SmartService : ISmartService
         }
 
         return info;
+    }
+
+    private static string BusTypeName(double value)
+    {
+        switch ((int)value)
+        {
+            case 17: return "NVMe";
+            case 11: return "SATA";
+            case 7: return "USB";
+            default: return "";
+        }
     }
 
     private static string MediaTypeName(double value)
@@ -257,7 +279,7 @@ public sealed class SmartService : ISmartService
 
     private static void Warn(string where, Exception ex)
     {
-        try { Console.Error.WriteLine("[AIO-ST] SmartService " + where + ": " + ex.Message); }
+        try { System.Diagnostics.Debug.WriteLine("[AIO-ST] SmartService " + where + ": " + ex.Message); }
         catch { }
     }
 }

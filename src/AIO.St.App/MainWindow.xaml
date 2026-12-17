@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:AIO.St.App.Localization"
         Title="AIO-ST"
+        Icon="Assets/App.ico"
         Width="1280" Height="800" MinWidth="1000" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}"

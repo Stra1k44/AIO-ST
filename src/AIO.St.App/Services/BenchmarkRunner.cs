@@ -23,6 +23,9 @@ public static class BenchmarkRunner
         progress?.Report("Memory");
         results.Add(Safe(() => MemoryCopy(), "Memory Copy"));
 
+        progress?.Report("GPU (OpenGL)");
+        results.Add(Safe(() => new global::AIO.St.Stress.BenchmarkRunner().RunGpu(), "GPU (OpenGL)"));
+
         progress?.Report("Disk write/read");
         results.AddRange(SafeDisk(progress));
 

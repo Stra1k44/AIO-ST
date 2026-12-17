@@ -30,6 +30,9 @@ internal static class StressCommand
             case "gpu":
                 kind = StressKind.Gpu;
                 return true;
+            case "vram":
+                kind = StressKind.Vram;
+                return true;
             case "disk":
                 kind = StressKind.Disk;
                 return true;
@@ -80,7 +83,7 @@ internal static class StressCommand
         var kindText = map.GetString("kind") ?? "cpu";
         if (!TryParseKind(kindText, out var kind))
         {
-            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | disk | power | network)");
+            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network)");
         }
 
         var seconds = map.GetDouble("seconds", 0.5, 86400) ?? 60;

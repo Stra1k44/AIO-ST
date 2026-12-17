@@ -1,6 +1,6 @@
 namespace AIO.St.Stress.Models;
 
-public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network }
+public enum StressKind { Cpu, CpuRam, Memory, Gpu, Disk, Power, Network, Vram }
 
 public enum CpuInstructionSet { Auto, Sse2, Avx, Avx2, Fma }
 
@@ -39,8 +39,7 @@ public sealed class StressResult
 
 public sealed class BenchmarkResult
 {
-    public string Name = "";
-    public double Score;
-    public string Unit = "";
-    public string Details = "";
-}
+    public string Name { get; set; } = "";
+    public double Score { get; set; }
+    public string Unit { get; set; } = "";
+    public string Details { get; set; } = "";}

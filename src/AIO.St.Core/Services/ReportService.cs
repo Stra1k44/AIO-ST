@@ -653,7 +653,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
 
     private static void Warn(string where, Exception ex)
     {
-        try { Console.Error.WriteLine("[AIO-ST] ReportService " + where + ": " + ex.Message); }
+        try { System.Diagnostics.Debug.WriteLine("[AIO-ST] ReportService " + where + ": " + ex.Message); }
         catch { }
     }
 }

@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:AIO.St.App.Localization"
              xmlns:ctl="clr-namespace:AIO.St.App.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,0">
             <TextBlock Text="{Binding [stress_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H1}" />
@@ -48,7 +51,50 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="{Binding [stress_chart], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="{Binding [stress_sensor_select], Source={x:Static loc:Loc.Instance}}"
+                                   Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox Width="270" ItemsSource="{Binding SeriesOptions}" DisplayMemberPath="Title"
+                                  SelectedItem="{Binding SelectedSeries, Mode=TwoWay}" />
+                    </StackPanel>
                     <ctl:SimpleChart x:Name="Chart" Height="260" />
+                </StackPanel>
+            </Border>
+
+            <!-- Summary -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding HasSummary, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding [stress_summary], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <TextBlock Text="{Binding VerdictText}" Foreground="{Binding VerdictBrush}"
+                               FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <UniformGrid Columns="3">
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_temp], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryTemp}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_load], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryLoad}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_clock], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryClock}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_throughput], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryThroughput}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_errors], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryErrors}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_sum_temp_stop], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding SummaryTempStop}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </UniformGrid>
                 </StackPanel>
             </Border>
 
@@ -89,7 +135,41 @@
                             <TextBlock Text="{Binding [stress_throughput], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
                             <TextBlock Text="{Binding CurThroughput}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
                         </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_gpu_power], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurGpuPower}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_gpu_clock], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurGpuClock}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_fan_cpu], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurFanCpu}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_fan_gpu], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurFanGpu}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_volt12], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurVolt12}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_volt5], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurVolt5}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_volt33], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurVolt33}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,10">
+                            <TextBlock Text="{Binding [stress_vcore], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding CurVcore}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
                     </UniformGrid>
+                    <TextBlock Text="{Binding [stress_all_sensors], Source={x:Static loc:Loc.Instance}}"
+                               Foreground="{StaticResource AccentBrush}" FontSize="12" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
 
@@ -97,6 +177,12 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="{Binding [stress_log], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <WrapPanel Margin="0,0,0,10">
+                        <Button Content="{Binding [stress_open_log], Source={x:Static loc:Loc.Instance}}"
+                                Command="{Binding OpenLogCommand}" Margin="0,0,8,0" />
+                        <Button Content="{Binding [stress_open_log_folder], Source={x:Static loc:Loc.Instance}}"
+                                Command="{Binding OpenLogFolderCommand}" />
+                    </WrapPanel>
                     <ItemsControl ItemsSource="{Binding Logs}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

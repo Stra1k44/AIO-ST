@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using AIO.St.Stress.Engines;
 using AIO.St.Stress.Models;
 
 namespace AIO.St.Stress;
@@ -159,6 +160,55 @@ public sealed class BenchmarkRunner
         }
     }
 
+    public BenchmarkResult RunGpu()
+    {
+        const string name = "GPU (OpenGL)";
+        try
+        {
+            var engine = new GpuStressEngine();
+            var config = new StressConfig
+            {
+                Kind = StressKind.Gpu,
+                Duration = TimeSpan.FromSeconds(4),
+                MaxTemperatureC = 0 // фиксированная длительность: не прерываем по температуре
+            };
+            var sw = Stopwatch.StartNew();
+            var result = engine.Run(config, null!, CancellationToken.None);
+            sw.Stop();
+            if (result == null)
+            {
+                return new BenchmarkResult { Name = name, Score = 0, Unit = "fps", Details = "not supported: no result from GPU engine" };
+            }
+
+            string summary = result.Summary ?? "";
+            bool notSupported = result.Samples.Count == 0 && summary.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (notSupported)
+            {
+                return new BenchmarkResult
+                {
+                    Name = name,
+                    Score = 0,
+                    Unit = "fps",
+                    Details = "not supported: " + summary
+                };
+            }
+
+            double fps = result.ThroughputAvg;
+            if (double.IsNaN(fps) || double.IsInfinity(fps)) fps = 0;
+            return new BenchmarkResult
+            {
+                Name = name,
+                Score = Math.Round(fps, 1),
+                Unit = "fps",
+                Details = $"{result.Duration.TotalSeconds:0.0} s OpenGL, {result.Samples.Count} samples, {result.Errors} errors"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new BenchmarkResult { Name = name, Score = 0, Unit = "fps", Details = "not supported: " + ex.Message };
+        }
+    }
+
     public List<BenchmarkResult> RunAll()
     {
         var list = new List<BenchmarkResult>();
@@ -166,6 +216,7 @@ public sealed class BenchmarkRunner
         try { list.Add(RunCpuMulti()); } catch { }
         try { list.Add(RunMemory()); } catch { }
         try { list.Add(RunDisk()); } catch { }
+        try { list.Add(RunGpu()); } catch { }
         return list;
     }
 }

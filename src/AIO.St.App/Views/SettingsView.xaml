@@ -9,18 +9,29 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16" MaxWidth="520" HorizontalAlignment="Left">
                 <StackPanel>
                     <TextBlock Text="{Binding [settings_language], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                    <ComboBox ItemsSource="{Binding Languages}" DisplayMemberPath="Title"
-                              SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}" Margin="0,0,0,16" />
+                    <ComboBox ItemsSource="{Binding Languages}"
+                              SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}" Margin="0,0,0,16">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Title}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
 
-                    <TextBlock Text="{Binding [settings_poll], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                    <ComboBox ItemsSource="{Binding PollIntervals}" SelectedItem="{Binding SelectedPollInterval, Mode=TwoWay}"
-                              Margin="0,0,0,16" />
+                    <TextBlock Text="{Binding PollLabel}" Style="{StaticResource Muted}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                    <ComboBox ItemsSource="{Binding PollIntervals}"
+                              SelectedValuePath="Value"
+                              SelectedValue="{Binding SelectedPollInterval, Mode=TwoWay}"
+                              Margin="0,0,0,4">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Title}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{Binding PollHint}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,16" TextWrapping="Wrap" />
 
-                    <TextBlock Text="{Binding [settings_theme], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                    <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource BorderBrushKey}"
-                            BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,16">
-                        <TextBlock Text="{Binding [settings_theme_dark], Source={x:Static loc:Loc.Instance}}" />
-                    </Border>
+                    <TextBlock Text="{Binding ThemeText}" Margin="0,0,0,16" />
 
                     <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" />
                     <TextBlock Text="{Binding [settings_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,4,0,0" />

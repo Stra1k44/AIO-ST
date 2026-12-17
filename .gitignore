@@ -1,6 +1,11 @@
 bin/
 obj/
 publish/
+publish_portable/
+publish_cli/
 *.user
 .vs/
 *.log
+/AIO-ST.exe
+/aio-st.exe
+/AIO-ST.sys

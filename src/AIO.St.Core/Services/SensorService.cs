@@ -381,7 +381,7 @@ public sealed class SensorService : ISensorService
 
     private static void Warn(string where, Exception ex)
     {
-        try { Console.Error.WriteLine("[AIO-ST] SensorService " + where + ": " + ex.Message); }
+        try { System.Diagnostics.Debug.WriteLine("[AIO-ST] SensorService " + where + ": " + ex.Message); }
         catch { }
     }
 }

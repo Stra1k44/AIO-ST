@@ -98,15 +98,17 @@ internal static class Program
   smart                                   таблица SMART накопителей
   events [--days N]                       ошибки/предупреждения журналов (по умолчанию 7 дней)
   stress --kind <вид> [параметры]         стресс-тест
-        виды: cpu | cpurem | memory | gpu | disk | power | network
+        виды: cpu | cpurem | memory | gpu | vram | disk | power | network
         --seconds N        длительность, сек (по умолчанию 60)
         --threads N        число потоков (0 = по числу логических ядер)
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)
         --instr <набор>    auto | sse2 | avx | avx2 | fma (по умолчанию auto)
         --json             результат в JSON
-  report --out <path.html> [--stress cpu:60]
-                                          собрать отчёт (Hardware, SMART, Events, Stress) в HTML
-  bench [--what cpu|mem|disk]             бенчмарки (по умолчанию все)
+  report --out <path> [--stress cpu:60] [--format md|html|json] [--ai]
+                                          собрать отчёт (Hardware, SMART, Events, Stress);
+                                          формат: --format или по расширению (.md/.json/.html);
+                                          --ai — алиас --format md (отчёт для ИИ)
+  bench [--what cpu|mem|disk|gpu]         бенчмарки (по умолчанию все)
   help                                    эта справка
 
 Коды возврата: 0 — успех, 1 — ошибка аргументов, 2 — ошибка выполнения.");

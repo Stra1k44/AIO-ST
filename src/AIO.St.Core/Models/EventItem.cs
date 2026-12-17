@@ -6,9 +6,9 @@ namespace AIO.St.Core.Models;
 /// </summary>
 public sealed class EventItem
 {
-    public DateTime Time;
-    public string Provider = "";
-    public int Id;
-    public int Level;
-    public string Message = "";
+    public DateTime Time { get; set; }
+    public string Provider { get; set; } = "";
+    public int Id { get; set; }
+    public int Level { get; set; }
+    public string Message { get; set; } = "";
 }

@@ -1,21 +1,63 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
+using AIO.St.App.Services;
 using AIO.St.Core.Models;
 using AIO.St.Core.Services;
+using AIO.St.Stress;
+using AIO.St.Stress.Models;
 
 namespace AIO.St.App.ViewModels;
+
+/// <summary>Display row for the SMART grid: counters show "н/д" when unavailable.</summary>
+public sealed class SmartRow
+{
+    public string Model { get; set; } = "";
+    public string MediaType { get; set; } = "";
+    public string SizeGb { get; set; } = "";
+    public string Health { get; set; } = "";
+    public string PowerOnHours { get; set; } = "";
+    public string Wear { get; set; } = "";
+    public string ReadErrors { get; set; } = "";
+    public string WriteErrors { get; set; } = "";
+    public string TemperatureC { get; set; } = "";
+
+    public static bool CountersUnavailable(SmartInfo s) =>
+        s.Wear == 0 && s.PowerOnHours == 0 && s.TemperatureC == 0;
+
+    public static SmartRow From(SmartInfo s)
+    {
+        bool na = CountersUnavailable(s);
+        return new SmartRow
+        {
+            Model = s.Model ?? "",
+            MediaType = string.IsNullOrWhiteSpace(s.MediaType) ? "—" : s.MediaType,
+            SizeGb = s.SizeGb > 0 ? s.SizeGb.ToString() : "—",
+            Health = string.IsNullOrWhiteSpace(s.Health) ? "—" : s.Health,
+            PowerOnHours = na ? "н/д" : s.PowerOnHours.ToString(),
+            Wear = na ? "н/д" : $"{s.Wear}%",
+            ReadErrors = na ? "н/д" : s.ReadErrors.ToString(),
+            WriteErrors = na ? "н/д" : s.WriteErrors.ToString(),
+            TemperatureC = na ? "н/д" : s.TemperatureC > 0 ? $"{s.TemperatureC} °C" : "—"
+        };
+    }
+}
 
 public partial class DashboardViewModel : ObservableObject
 {
     private readonly IHardwareCollector _hardware;
     private readonly ISmartService _smart;
     private readonly IEventLogService _events;
+    private readonly ISensorService _sensors;
+    private readonly IVerdictService _verdict = new VerdictService();
 
-    public ObservableCollection<SmartInfo> SmartItems { get; } = new();
+    public ObservableCollection<SmartRow> SmartItems { get; } = new();
     public ObservableCollection<string> TopProviders { get; } = new();
     public ObservableCollection<EventItem> EventItems { get; } = new();
+    public ObservableCollection<VerdictItem> VerdictItems { get; } = new();
 
     [ObservableProperty] private string _board = string.Empty;
     [ObservableProperty] private string _bios = string.Empty;
@@ -33,12 +75,17 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private bool _hasSmart;
     [ObservableProperty] private bool _hasEvents;
+    [ObservableProperty] private bool _smartCountersUnavailable;
 
-    public DashboardViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events)
+    [ObservableProperty] private string _verdictSummary = "Нет данных";
+    [ObservableProperty] private VerdictStatus _verdictStatus = VerdictStatus.Unknown;
+
+    public DashboardViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, ISensorService sensors)
     {
         _hardware = hardware;
         _smart = smart;
         _events = events;
+        _sensors = sensors;
         _ = RefreshAsync();
     }
 
@@ -67,8 +114,15 @@ public partial class DashboardViewModel : ObservableObject
             });
 
             SmartItems.Clear();
-            foreach (var s in smart) SmartItems.Add(s);
+            bool anyUnavailable = false;
+            foreach (var s in smart)
+            {
+                if (s is null) continue;
+                SmartItems.Add(SmartRow.From(s));
+                if (SmartRow.CountersUnavailable(s)) anyUnavailable = true;
+            }
             HasSmart = SmartItems.Count > 0;
+            SmartCountersUnavailable = anyUnavailable;
 
             var ev = await Task.Run(() =>
             {
@@ -86,6 +140,44 @@ public partial class DashboardViewModel : ObservableObject
                 foreach (var i in ev.Items) EventItems.Add(i);
             HasEvents = EventItems.Count > 0 || TopProviders.Count > 0;
 
+            var sensors = await Task.Run(() =>
+            {
+                try
+                {
+                    _sensors.Open();
+                    _sensors.Update();
+                    return _sensors.GetAll() ?? (IReadOnlyList<SensorItem>)Array.Empty<SensorItem>();
+                }
+                catch
+                {
+                    return (IReadOnlyList<SensorItem>)Array.Empty<SensorItem>();
+                }
+            });
+
+            var stress = AppState.SnapshotStress();
+            var benchmarks = AppState.SnapshotBenchmarks();
+
+            List<VerdictItem> verdict;
+            try
+            {
+                verdict = await Task.Run(() => _verdict.Evaluate(
+                    hw ?? new HardwareInfo(),
+                    smart,
+                    ev ?? new EventSummary(),
+                    stress,
+                    benchmarks,
+                    sensors));
+            }
+            catch
+            {
+                verdict = new List<VerdictItem>();
+            }
+
+            VerdictItems.Clear();
+            foreach (var v in verdict) VerdictItems.Add(v);
+            VerdictStatus = VerdictService.Aggregate(verdict);
+            VerdictSummary = VerdictService.OverallTitle(VerdictStatus);
+
             if (hw is not null) Status = Loc.Instance["common_ready"];
         }
         catch (Exception ex)
@@ -98,16 +190,45 @@ public partial class DashboardViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void RestartAsAdmin()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return;
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = true,
+                Verb = "runas"
+            });
+            Application.Current?.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            try { Status = ex.Message; } catch { }
+        }
+    }
+
     private void ApplyHardware(HardwareInfo hw)
     {
         Board = $"{hw.BoardManufacturer} {hw.BoardProduct}".Trim();
         Bios = $"{hw.BiosVersion} ({hw.BiosDate})".Trim();
         Cpu = $"{hw.CpuName} — {hw.CpuCores} C / {hw.CpuThreads} T";
         Ram = $"{hw.RamTotalGb:0.#} GB";
-        RamModules = hw.RamModules ?? string.Empty;
+        RamModules = ToLines(hw.RamModules);
         Disks = hw.Disks ?? string.Empty;
-        Gpus = hw.Gpus ?? string.Empty;
+        Gpus = ToLines(hw.Gpus);
         Os = $"{hw.OsCaption} (build {hw.OsBuild})".Trim();
         Host = hw.HostName ?? string.Empty;
+    }
+
+    /// <summary>One module / GPU per line: "a; b; c" becomes "a\nb\nc".</summary>
+    private static string ToLines(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var parts = value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length == 0 ? string.Empty : string.Join(Environment.NewLine, parts);
     }
 }

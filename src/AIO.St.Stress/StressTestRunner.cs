@@ -21,7 +21,7 @@ public sealed class StressTestRunner
     public static IReadOnlyList<StressKind> SupportedKinds { get; } = new[]
     {
         StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
-        StressKind.Disk, StressKind.Power, StressKind.Network
+        StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -91,7 +91,7 @@ public sealed class StressTestRunner
 
                     if (cfg.MaxTemperatureC > 0)
                     {
-                        double monitored = cfg.Kind == StressKind.Gpu
+                        double monitored = cfg.Kind is StressKind.Gpu or StressKind.Vram
                             ? Math.Max(v.GpuTemp, v.CpuTemp)
                             : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
                         if (monitored > cfg.MaxTemperatureC)
@@ -137,7 +137,7 @@ public sealed class StressTestRunner
         if (engineResult == null) engineResult = ErrorResult(cfg.Kind, "Engine returned null");
 
         // Unsupported / empty-engine passthrough (e.g. GPU: "GPU test not supported ...").
-        if (cfg.Kind == StressKind.Gpu && engineResult.Samples.Count == 0 && engineResult.Errors == 0
+        if (cfg.Kind is StressKind.Gpu or StressKind.Vram && engineResult.Samples.Count == 0 && engineResult.Errors == 0
             && !string.IsNullOrEmpty(engineResult.Summary))
         {
             return engineResult;
@@ -189,6 +189,7 @@ public sealed class StressTestRunner
         StressKind.Disk => new DiskStressEngine(),
         StressKind.Power => new PowerStressEngine(),
         StressKind.Network => new NetworkStressEngine(),
+        StressKind.Vram => new VramStressEngine(),
         _ => new CpuStressEngine()
     };
 

@@ -6,12 +6,16 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="{Binding [bench_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H1}" />
 
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,16">
+        <TextBlock Grid.Row="1" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Text="Бенчмарк — замер скорости: CPU Single/Multi — млн операций/с (Mops), Память — MB/s копирования, Диск — MB/s записи/чтения 256 МБ, GPU — fps OpenGL. Больше = лучше. Сравнивайте результаты до/после изменений (апгрейд, драйверы, настройки) — абсолютные цифры зависят от железа." />
+
+        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,16">
             <StackPanel Orientation="Horizontal">
                 <Button Content="{Binding [bench_run], Source={x:Static loc:Loc.Instance}}"
                         Style="{StaticResource AccentButton}" Command="{Binding RunCommand}" Margin="0,0,14,0" />
@@ -19,15 +23,18 @@
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10">
+        <Border Grid.Row="3" Style="{StaticResource Card}" Padding="10">
             <StackPanel>
-                <TextBlock Text="{Binding [bench_results], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="6,4,0,8" />
+                <Grid Margin="6,4,0,8">
+                    <TextBlock Text="{Binding [bench_results], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <TextBlock Text="Больше = лучше" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
                 <DataGrid x:Name="ResultsGrid" ItemsSource="{Binding Results}" MinHeight="180">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Binding="{Binding Name}" Width="1.6*" />
-                        <DataGridTextColumn Binding="{Binding Score, StringFormat='{}{0:N1}'}" Width="1*" />
-                        <DataGridTextColumn Binding="{Binding Unit}" Width="0.7*" />
-                        <DataGridTextColumn Binding="{Binding Details}" Width="2.5*" />
+                        <DataGridTextColumn Binding="{Binding Name}" Header="{Binding [bench_name], Source={x:Static loc:Loc.Instance}}" Width="1.6*" />
+                        <DataGridTextColumn Binding="{Binding Score, StringFormat='{}{0:N1}'}" Header="{Binding [bench_score], Source={x:Static loc:Loc.Instance}}" Width="1*" />
+                        <DataGridTextColumn Binding="{Binding Unit}" Header="{Binding [bench_unit], Source={x:Static loc:Loc.Instance}}" Width="0.7*" />
+                        <DataGridTextColumn Binding="{Binding Details}" Header="{Binding [bench_details], Source={x:Static loc:Loc.Instance}}" Width="2.5*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </StackPanel>

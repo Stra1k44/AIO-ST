@@ -53,7 +53,7 @@ public partial class StressView : UserControl
 
     private void OnChartUpdated()
     {
-        // Called from the UI thread (Progress<StressSample> captures the dispatcher context).
+        // Called from the UI thread (live timer / Progress<StressSample> capture the dispatcher context).
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(new Action(UpdateChart));
@@ -67,30 +67,42 @@ public partial class StressView : UserControl
         if (_vm is null || Chart is null) return;
         try
         {
-            var series = new List<ChartSeries>
+            var key = _vm.SelectedSeries?.Key ?? "both";
+            var series = new List<ChartSeries>();
+
+            switch (key)
             {
-                new()
-                {
-                    Name = Loc.Instance["stress_temp_series"],
-                    Color = Color.FromRgb(0xF8, 0x51, 0x49),
-                    Values = _vm.TempCpuPoints.ToList()
-                },
-                new()
-                {
-                    Name = Loc.Instance["stress_load_series"],
-                    Color = Color.FromRgb(0x4F, 0x8C, 0xFF),
-                    Values = _vm.LoadCpuPoints.ToList()
-                },
-                new()
-                {
-                    Name = Loc.Instance["stress_gpu_temp_series"],
-                    Color = Color.FromRgb(0xD2, 0x99, 0x22),
-                    Values = _vm.TempGpuPoints.ToList()
-                }
-            };
+                case "cpu_temp":
+                    series.Add(Series("stress_temp_series", Color.FromRgb(0xF8, 0x51, 0x49), _vm.TempCpuPoints));
+                    break;
+                case "cpu_load":
+                    series.Add(Series("stress_load_series", Color.FromRgb(0x4F, 0x8C, 0xFF), _vm.LoadCpuPoints));
+                    break;
+                case "gpu_temp":
+                    series.Add(Series("stress_gpu_temp_series", Color.FromRgb(0xD2, 0x99, 0x22), _vm.TempGpuPoints));
+                    break;
+                case "gpu_load":
+                    series.Add(Series("stress_gpu_load_series", Color.FromRgb(0x3F, 0xB9, 0x50), _vm.LoadGpuPoints));
+                    break;
+                case "cpu_clock":
+                    series.Add(Series("stress_clock_series", Color.FromRgb(0xA3, 0x71, 0xF7), _vm.ClockCpuPoints));
+                    break;
+                default:
+                    series.Add(Series("stress_temp_series", Color.FromRgb(0xF8, 0x51, 0x49), _vm.TempCpuPoints));
+                    series.Add(Series("stress_load_series", Color.FromRgb(0x4F, 0x8C, 0xFF), _vm.LoadCpuPoints));
+                    break;
+            }
+
             Chart.EmptyText = Loc.Instance["stress_idle"];
             Chart.SetSeries(series);
         }
         catch { /* ignore rendering errors */ }
     }
+
+    private static ChartSeries Series(string titleKey, Color color, IReadOnlyList<double> values) => new()
+    {
+        Name = Loc.Instance[titleKey],
+        Color = color,
+        Values = values.ToList()
+    };
 }

@@ -169,7 +169,7 @@ public sealed class EventLogService : IEventLogService
 
     private static void Warn(string where, Exception ex)
     {
-        try { Console.Error.WriteLine("[AIO-ST] EventLogService " + where + ": " + ex.Message); }
+        try { System.Diagnostics.Debug.WriteLine("[AIO-ST] EventLogService " + where + ": " + ex.Message); }
         catch { }
     }
 }

@@ -134,13 +134,21 @@ internal static class ResultBuilder
         StressKind.Disk => "Disk",
         StressKind.Power => "Power",
         StressKind.Network => "Network",
+        StressKind.Vram => "VRAM",
         _ => kind.ToString()
     };
 
     public static double TempFor(StressKind kind, StressSample s)
     {
-        if (kind == StressKind.Gpu) return s.GpuTempC > 0 ? s.GpuTempC : s.CpuTempC;
-        return s.CpuTempC > 0 ? s.CpuTempC : s.GpuTempC;
+        // Не подменять отсутствующую температуру CPU температурой GPU (и наоборот):
+        // без прав администратора CPU-датчиков нет, и «42 °C» для CPU-теста было бы враньём
+        // (для ИИ-отчёта это особенно критично). Power — максимум из обоих.
+        return kind switch
+        {
+            StressKind.Gpu or StressKind.Vram => s.GpuTempC,
+            StressKind.Power => Math.Max(s.CpuTempC, s.GpuTempC),
+            _ => s.CpuTempC
+        };
     }
 
     public static StressResult Build(
