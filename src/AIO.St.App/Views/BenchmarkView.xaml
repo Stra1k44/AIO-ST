@@ -1,7 +1,11 @@
 <UserControl x:Class="AIO.St.App.Views.BenchmarkView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:loc="clr-namespace:AIO.St.App.Localization">
+             xmlns:loc="clr-namespace:AIO.St.App.Localization"
+             xmlns:conv="clr-namespace:AIO.St.App.Converters">
+    <UserControl.Resources>
+        <conv:BenchRefConverter x:Key="BenchRefConv" />
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -61,6 +65,14 @@
                         <DataGridTextColumn Binding="{Binding Name}" Header="{Binding [bench_name], Source={x:Static loc:Loc.Instance}}" Width="1.6*" />
                         <DataGridTextColumn Binding="{Binding Score, StringFormat='{}{0:N1}'}" Header="{Binding [bench_score], Source={x:Static loc:Loc.Instance}}" Width="1*" />
                         <DataGridTextColumn Binding="{Binding Unit}" Header="{Binding [bench_unit], Source={x:Static loc:Loc.Instance}}" Width="0.7*" />
+                        <DataGridTextColumn Header="{Binding [bench_ref], Source={x:Static loc:Loc.Instance}}" Width="0.8*">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource BenchRefConv}">
+                                    <Binding Path="Name" />
+                                    <Binding Path="Score" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Binding="{Binding Details}" Header="{Binding [bench_details], Source={x:Static loc:Loc.Instance}}" Width="2.5*" />
                     </DataGrid.Columns>
                 </DataGrid>

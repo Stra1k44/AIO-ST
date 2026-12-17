@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using AIO.St.App.Controls;
 using AIO.St.App.Localization;
+using AIO.St.App.Services;
 using AIO.St.App.ViewModels;
 
 namespace AIO.St.App.Views;
@@ -18,6 +21,35 @@ public partial class StressView : UserControl
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         DataContextChanged += OnDataContextChanged;
+    }
+
+    /// <summary>Saves the stress chart as a PNG (2x) into the log folder — attach it to a report or chat.</summary>
+    private void OnExportChartPngClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var chart = Chart;
+            if (chart.ActualWidth < 20 || chart.ActualHeight < 20) return;
+
+            const double scale = 2.0;
+            var bmp = new RenderTargetBitmap(
+                (int)System.Math.Ceiling(chart.ActualWidth * scale),
+                (int)System.Math.Ceiling(chart.ActualHeight * scale),
+                96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bmp.Render(chart);
+
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+
+            var dir = AppPaths.LogDir;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"chart-{System.DateTime.Now:yyyyMMdd-HHmmss}.png");
+            using (var fs = File.Create(path)) enc.Save(fs);
+
+            if (DataContext is StressViewModel vm)
+                vm.Status = System.IO.Path.GetFileName(path) + " — " + dir;
+        }
+        catch { }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

@@ -10,17 +10,39 @@ public partial class MonitoringView : UserControl
 {
     private static readonly string[] HeaderKeys =
     {
-        "mon_col_hardware", "mon_col_name", "mon_col_value", "mon_col_unit", "mon_col_min", "mon_col_max"
+        "mon_col_chart", "mon_col_hardware", "mon_col_name", "mon_col_value", "mon_col_unit", "mon_col_min", "mon_col_max"
     };
 
     public MonitoringView()
     {
         InitializeComponent();
-        Loaded += (_, _) => { ApplyHeaders(); Loc.Instance.PropertyChanged += OnLocChanged; };
+        Loaded += (_, _) =>
+        {
+            ApplyHeaders();
+            Loc.Instance.PropertyChanged += OnLocChanged;
+            UpdateColumns();
+        };
         Unloaded += (_, _) => { Loc.Instance.PropertyChanged -= OnLocChanged; };
+        ChartsScroller.SizeChanged += (_, _) => UpdateColumns();
+        DataContextChanged += OnDataContextChanged;
+    }
+
+    /// <summary>1/2/3 chart columns depending on the width of the charts panel.</summary>
+    private void UpdateColumns()
+    {
+        try
+        {
+            if (DataContext is not MonitoringViewModel vm) return;
+            double w = ChartsScroller.ActualWidth;
+            int cols = w >= 840 ? 3 : (w >= 540 ? 2 : 1);
+            if (vm.ChartColumns != cols) vm.ChartColumns = cols;
+        }
+        catch { }
     }
 
     private void OnLocChanged(object? sender, PropertyChangedEventArgs e) => ApplyHeaders();
+
+    private void OnDataContextChanged(object? sender, DependencyPropertyChangedEventArgs e) => UpdateColumns();
 
     private void ApplyHeaders()
     {

@@ -141,5 +141,20 @@
   "mon_charts": "Charts",
   "mon_chart_add": "+ Chart",
   "mon_chart_expand": "Expand / collapse chart",
-  "mon_chart_remove": "Remove chart"
+  "mon_chart_remove": "Remove chart",
+  "mon_col_chart": "Chart",
+  "settings_system": "System",
+  "settings_autostart": "Start with Windows (to tray)",
+  "settings_autostart_hint": "On startup the window opens minimized to the tray, no splash screen.",
+  "settings_report_dir": "Reports folder",
+  "settings_report_dir_browse": "Browse…",
+  "settings_report_dir_hint": "Where HTML/PDF/MD reports are saved. Default: the log folder next to the app.",
+  "stress_export_png": "Chart PNG",
+  "bench_ref": "Ref, %",
+  "settings_webdash": "LAN web dashboard (port 8099)",
+  "settings_webdash_hint": "Open http://this-PC-IP:8099/ from a phone or another PC in the same network — live sensors. Requires admin rights.",
+  "stress_express": "Run all",
+  "stress_express_hint": "CPU → memory → GPU → disk one after another, then the summary",
+  "stress_express_started": "Express: {0} tests × {1} s (CPU → memory → GPU → disk)",
+  "kind_gpucompute": "GPU Compute"
 }

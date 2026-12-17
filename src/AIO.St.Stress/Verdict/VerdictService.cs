@@ -283,7 +283,13 @@ public sealed class VerdictService : IVerdictService
         {
             double maxTemp = 0;
             foreach (var s in sensors)
-                if (s is not null && s.Kind == SensorKind.Temperature && s.Value > maxTemp) maxTemp = s.Value;
+            {
+                if (s is null || s.Kind != SensorKind.Temperature) continue;
+                var nm = s.Name ?? string.Empty;
+                if (nm.Contains("Distance", StringComparison.OrdinalIgnoreCase)
+                    || nm.Contains("TjMax", StringComparison.OrdinalIgnoreCase)) continue; // headroom, not a temperature
+                if (s.Value > maxTemp) maxTemp = s.Value;
+            }
             if (maxTemp > 70)
             {
                 issueCount++;

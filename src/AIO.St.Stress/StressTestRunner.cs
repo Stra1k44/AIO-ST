@@ -23,7 +23,8 @@ public sealed class StressTestRunner
         StressKind.Cpu, StressKind.CpuRam, StressKind.Memory, StressKind.Gpu,
         StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram,
         StressKind.Integer, StressKind.Cache, StressKind.Linpack,
-        StressKind.GpuVariable, StressKind.GpuAdaptive, StressKind.DiskRead, StressKind.DiskWrite
+        StressKind.GpuVariable, StressKind.GpuAdaptive, StressKind.DiskRead, StressKind.DiskWrite,
+        StressKind.GpuCompute
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -101,13 +102,14 @@ public sealed class StressTestRunner
                     }
 
                     double tempLimit = cfg.Kind is StressKind.Gpu or StressKind.Vram
-                            or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.Power
+                            or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.GpuCompute
+                            or StressKind.Power
                         ? (cfg.MaxGpuTemperatureC > 0 ? cfg.MaxGpuTemperatureC : cfg.MaxTemperatureC)
                         : cfg.MaxTemperatureC;
                     if (tempLimit > 0)
                     {
                         double monitored = cfg.Kind is StressKind.Gpu or StressKind.Vram
-                                or StressKind.GpuVariable or StressKind.GpuAdaptive
+                                or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.GpuCompute
                             ? Math.Max(v.GpuTemp, v.CpuTemp)
                             : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
                         if (monitored > tempLimit)
@@ -154,6 +156,7 @@ public sealed class StressTestRunner
 
         // Unsupported / empty-engine passthrough (e.g. GPU: "GPU test not supported ...").
         if (cfg.Kind is StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive
+                or StressKind.GpuCompute
             && engineResult.Samples.Count == 0 && engineResult.Errors == 0
             && !string.IsNullOrEmpty(engineResult.Summary))
         {
@@ -184,6 +187,9 @@ public sealed class StressTestRunner
         string? summaryOverride = null;
         if (cfg.Kind == StressKind.Network && !string.IsNullOrEmpty(engineResult.Summary) && !stopped)
             summaryOverride = engineResult.Summary;
+        else if (cfg.Kind == StressKind.GpuCompute && !string.IsNullOrEmpty(engineResult.Summary)
+                 && engineResult.Summary.Contains(GpuComputeStressEngine.FallbackNote, StringComparison.Ordinal))
+            summaryOverride = engineResult.Summary;
         else if (samples.Count == 0 && !string.IsNullOrWhiteSpace(engineResult.Summary) && errors > 0)
             summaryOverride = engineResult.Summary;
 
@@ -204,6 +210,7 @@ public sealed class StressTestRunner
         StressKind.CpuRam => new CpuRamStressEngine(),
         StressKind.Memory => new MemoryStressEngine(),
         StressKind.Gpu => new GpuStressEngine(GpuStressMode.Fixed),
+        StressKind.GpuCompute => new GpuComputeStressEngine(),
         StressKind.GpuVariable => new GpuStressEngine(GpuStressMode.Variable),
         StressKind.GpuAdaptive => new GpuStressEngine(GpuStressMode.Adaptive),
         StressKind.Disk => new DiskStressEngine(DiskStressMode.Combined),
@@ -249,7 +256,7 @@ public sealed class StressTestRunner
         try { items = sensors.GetAll(); }
         catch { items = Array.Empty<SensorItem>(); }
 
-        double cpuLoad = 0, cpuLoadFallback = 0, cpuTemp = 0;
+        double cpuLoad = 0, cpuLoadFallback = 0, cpuTemp = 0, cpuTempFallback = 0;
         double cpuClock = 0, cpuClockFallback = 0, cpuPower = 0, cpuPowerFallback = 0;
         double gpuLoad = 0, gpuTemp = 0, ramLoad = 0;
 
@@ -278,7 +285,21 @@ public sealed class StressTestRunner
                 switch (s.Kind)
                 {
                     case SensorKind.Temperature:
-                        if (isCpu && !isGpu && val > cpuTemp) cpuTemp = val;
+                        if (isCpu && !isGpu)
+                        {
+                            // LHM отдаёт «CPU Core #N Distance to TjMax» как Temperature, но это
+                            // запас до TjMax в градусах (больше = холоднее). В покое он 55–61 °C,
+                            // под нагрузкой падает до 25–35 °C — как «температура CPU» он даёт
+                            // ровно противоположную картину (в покое «жарко», под нагрузкой «не растёт»).
+                            if (!IsInvertedTemperature(name))
+                            {
+                                if (IsPrimaryCpuTemperature(name))
+                                {
+                                    if (val > cpuTemp) cpuTemp = val;
+                                }
+                                else if (val > cpuTempFallback) cpuTempFallback = val;
+                            }
+                        }
                         if (isGpu && val > gpuTemp) gpuTemp = val;
                         break;
                     case SensorKind.Load:
@@ -319,12 +340,30 @@ public sealed class StressTestRunner
         }
 
         v.CpuLoad = cpuLoad > 0 ? cpuLoad : cpuLoadFallback;
-        v.CpuTemp = cpuTemp;
+        v.CpuTemp = cpuTemp > 0 ? cpuTemp : cpuTempFallback;
         v.CpuClock = cpuClock > 0 ? cpuClock : cpuClockFallback;
         v.CpuPower = cpuPower > 0 ? cpuPower : cpuPowerFallback;
         v.GpuLoad = gpuLoad;
         v.GpuTemp = gpuTemp;
         v.RamPct = ramLoad > 0 ? ramLoad : MemoryStatus.UsedPct();
         return v;
+    }
+
+    /// <summary>Инвертированная метрика LHM: «Distance to TjMax» — это не температура, а запас до TjMax.</summary>
+    private static bool IsInvertedTemperature(string? name)
+    {
+        string n = name ?? string.Empty;
+        return n.Contains("Distance", StringComparison.OrdinalIgnoreCase)
+               || n.Contains("TjMax", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Основные датчики температуры CPU (пакет/максимум ядра/Tctl-Tdie), а не отдельные ядра.</summary>
+    private static bool IsPrimaryCpuTemperature(string? name)
+    {
+        string n = name ?? string.Empty;
+        return n.Contains("Package", StringComparison.OrdinalIgnoreCase)
+               || n.Contains("Core Max", StringComparison.OrdinalIgnoreCase)
+               || n.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+               || n.Contains("Tdie", StringComparison.OrdinalIgnoreCase);
     }
 }

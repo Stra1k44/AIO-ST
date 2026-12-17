@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -19,18 +20,25 @@ public partial class App : Application
             args.Handled = true;
         };
 
-        // Splash screen while the main window is being constructed.
-        var splash = new SplashWindow();
-        splash.Show();
-        try { await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render); } catch { }
+        // --tray: autostart mode — no splash, window starts hidden in the tray.
+        bool tray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-        // Let the splash animation run to the end (pulse line + progress bar, 4 s).
-        // On a slow PC the window construction below simply takes longer — the splash stays
-        // at 100 % until MainWindow is ready, then closes.
-        const int SplashMs = 4000;
-        var sw = Stopwatch.StartNew();
-        int remain = SplashMs - (int)sw.ElapsedMilliseconds;
-        if (remain > 0) await Task.Delay(remain);
+        SplashWindow? splash = null;
+        if (!tray)
+        {
+            // Splash screen while the main window is being constructed.
+            splash = new SplashWindow();
+            splash.Show();
+            try { await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render); } catch { }
+
+            // The splash animation runs ~3 s + soft fade; on a slow PC the splash simply stays
+            // until MainWindow is ready, then closes.
+            const int SplashMs = 3800;
+            var sw = Stopwatch.StartNew();
+            int remain = SplashMs - (int)sw.ElapsedMilliseconds;
+            if (remain > 0) await Task.Delay(remain);
+        }
 
         MainWindow main;
         try
@@ -39,11 +47,20 @@ public partial class App : Application
         }
         catch
         {
-            splash.Close();
+            splash?.Close();
             throw;
         }
 
-        main.Show();
-        splash.Close();
+        if (tray)
+        {
+            main.ShowInTaskbar = false;
+            main.Show();
+            main.Hide();
+        }
+        else
+        {
+            main.Show();
+            splash?.Close();
+        }
     }
 }

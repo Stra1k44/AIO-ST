@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Заставка AIO-ST — прототип анимации</title>
+<style>
+  html, body { margin: 0; background: #0c0e12; color: #e6e8ec; font-family: 'Segoe UI', Arial, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 18px 14px 26px; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 3px; }
+  .sub { color: #8b95a7; font-size: 12.5px; margin: 0 0 12px; }
+
+  .splash { position: relative; width: 580px; max-width: 100%; height: 340px; background: #14171c;
+            border: 1px solid #2a313d; border-radius: 16px; box-sizing: border-box; padding: 28px 36px 24px; margin: 0 auto; }
+  .head { display: flex; align-items: center; }
+  .logo { width: 64px; height: 64px; margin-right: 20px; border-radius: 13px; }
+  .name { font-size: 32px; font-weight: 600; letter-spacing: .2px; }
+  .name .dot { color: #4f8cff; }
+  .tag { font-size: 13px; color: #8b95a7; margin-top: 2px; }
+  .stage { position: absolute; left: 36px; right: 36px; top: 50%; margin-top: -32px; height: 64px; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .foot { position: absolute; left: 36px; right: 36px; bottom: 24px; display: flex; justify-content: space-between; font-size: 12px; }
+  #status { color: #8b95a7; }
+  #ver { color: #5d6675; }
+
+  .panel { margin-top: 16px; background: #14171c; border: 1px solid #2a313d; border-radius: 14px; padding: 14px 16px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 7px 0; font-size: 12.5px; color: #b8c0cf; }
+  .row label { width: 190px; flex: none; }
+  .row input[type=range] { flex: 1; accent-color: #4f8cff; }
+  .row output { width: 64px; text-align: right; color: #e6e8ec; font-family: Consolas, monospace; font-size: 12px; }
+  .row input[type=checkbox] { accent-color: #4f8cff; }
+  .btns { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button { background: #1d222b; color: #e6e8ec; border: 1px solid #2a313d; border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  button.primary { background: #4f8cff; border-color: #4f8cff; color: #fff; }
+  button:hover { filter: brightness(1.12); }
+  .hint { color: #8b95a7; font-size: 12px; margin-top: 10px; line-height: 1.5; }
+  code#json { display: block; background: #0f1217; border: 1px solid #2a313d; border-radius: 8px; padding: 9px 11px; margin-top: 10px;
+              color: #9cc3ff; font-family: Consolas, monospace; font-size: 12px; word-break: break-all; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Заставка AIO-ST — прототип анимации</h1>
+  <p class="sub">Та же карточка 580×340 и та же линия 430×64. Крути параметры, смотри вживую — что понравится, перенесу один-в-один в приложение.</p>
+
+  <div class="splash">
+    <div class="head">
+      <img class="logo" src="../src/AIO.St.App/Assets/logo.png" alt="">
+      <div>
+        <div class="name">AIO<span class="dot">·</span>ST</div>
+        <div class="tag">All-in-One Stress Test</div>
+      </div>
+    </div>
+    <div class="stage"><canvas id="cv"></canvas></div>
+    <div class="foot"><span id="status">Инициализация датчиков и оборудования…</span><span id="ver">v0.10.4</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="row"><label>Длительность, с</label><input id="pDur" type="range" min="2" max="7" step="0.1" value="4"><output id="oDur">4.0</output></div>
+    <div class="row"><label>Размер звезды (ореол), px</label><input id="pStar" type="range" min="16" max="80" step="1" value="46"><output id="oStar">46</output></div>
+    <div class="row"><label>Яркость ореола</label><input id="pGlow" type="range" min="0" max="1" step="0.05" value="0.7"><output id="oGlow">0.70</output></div>
+    <div class="row"><label>Толщина линии, px</label><input id="pLine" type="range" min="1.4" max="4.5" step="0.1" value="2.6"><output id="oLine">2.6</output></div>
+    <div class="row"><label>Искр в хвосте</label><input id="pSparks" type="range" min="0" max="12" step="1" value="5"><output id="oSparks">5</output></div>
+    <div class="row"><label>Шаг искр, с</label><input id="pDelay" type="range" min="0.03" max="0.4" step="0.01" value="0.09"><output id="oDelay">0.09</output></div>
+    <div class="row"><label>Шлейф (яркая линия за звездой)</label><input id="pTrail" type="checkbox" checked><output id="oTrail">да</output></div>
+    <div class="row"><label>Затухание линии позади (0 — нет)</label><input id="pFade" type="range" min="0" max="1" step="0.05" value="0.55"><output id="oFade">0.55</output></div>
+    <div class="row"><label>Цикл</label><input id="pLoop" type="checkbox" checked><output id="oLoop">да</output></div>
+    <div class="btns">
+      <button class="primary" id="play">↻ Перезапустить</button>
+      <button id="copy">Скопировать параметры</button>
+    </div>
+    <code id="json"></code>
+    <p class="hint">Скорость звезды всегда равна длительности: на <b>4 с</b> она проходит всю линию. «Шлейф» — яркая прорисовка линии за звездой; «затухание» — насколько линия позади звезды темнеет. Искры едут по той же траектории с отставанием «шаг искр» × номер искры.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var W = 430, H = 64;
+  var PTS = [[0,34],[180,34],[192,22],[204,54],[216,8],[229,34],[430,34]];
+
+  // cumulative lengths for constant-speed pointAt(t)
+  var segLens = [], totalLen = 0;
+  for (var i = 1; i < PTS.length; i++) {
+    var dx = PTS[i][0]-PTS[i-1][0], dy = PTS[i][1]-PTS[i-1][1];
+    var l = Math.sqrt(dx*dx+dy*dy); segLens.push(l); totalLen += l;
+  }
+  function pointAt(t) {
+    if (t <= 0) return PTS[0].slice();
+    if (t >= 1) return PTS[PTS.length-1].slice();
+    var d = t * totalLen;
+    for (var k = 0; k < segLens.length; k++) {
+      if (d <= segLens[k]) {
+        var u = segLens[k] ? d / segLens[k] : 0;
+        return [PTS[k][0] + (PTS[k+1][0]-PTS[k][0])*u, PTS[k][1] + (PTS[k+1][1]-PTS[k][1])*u];
+      }
+      d -= segLens[k];
+    }
+    return PTS[PTS.length-1].slice();
+  }
+
+  function linePath(c) {
+    c.beginPath();
+    c.moveTo(PTS[0][0], PTS[0][1]);
+    for (var i = 1; i < PTS.length; i++) c.lineTo(PTS[i][0], PTS[i][1]);
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  function num(id) { return parseFloat($(id).value); }
+
+  var t0 = performance.now(), playing = true, holdUntil = 0;
+
+  function fit() {
+    var r = cv.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(r.width * dpr);
+    cv.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var sx = r.width / W, sy = r.height / H;
+    ctx.setTransform(dpr * sx, 0, 0, dpr * sy, 0, 0);
+  }
+  window.addEventListener('resize', fit);
+
+  function draw(now) {
+    var dur = num('pDur'), star = num('pStar'), glow = num('pGlow'), lineW = num('pLine');
+    var sparks = Math.round(num('pSparks')), delay = num('pDelay'), trailOn = $('pTrail').checked;
+    var fade = num('pFade'), loop = $('pLoop').checked;
+
+    var r = cv.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr * r.width / W, 0, 0, dpr * r.height / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var t = (now - t0) / 1000;
+    if (t < 0) t = 0;
+    if (t >= dur + 0.9) {
+      if (loop) { t0 = now; t = 0; }
+      else t = dur + 0.9;
+    }
+    var p = Math.min(1, t / dur); // progress along line
+
+    // --- dim full line ---
+    ctx.lineJoin = 'bevel'; ctx.lineCap = 'round';
+    linePath(ctx);
+    ctx.strokeStyle = '#2B3B57'; ctx.lineWidth = lineW; ctx.stroke();
+
+    // --- bright part: up to star, with fading behind ---
+    if (trailOn) {
+      var head = pointAt(p);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, Math.max(0, head[0] + 0.5), H);
+      ctx.clip();
+      linePath(ctx);
+      ctx.strokeStyle = '#4F8CFF'; ctx.lineWidth = lineW * 1.08; ctx.stroke();
+      ctx.restore();
+
+      // fade-behind: dim the older part (left of star) using a gradient overlay
+      if (fade > 0.01 && p > 0.02) {
+        ctx.save();
+        // dim region: from 0 to head with opacity ramp (strong at far left, none near star)
+        var span = Math.min(head[0], 260) * 0.9 + 60;
+        var g = ctx.createLinearGradient(Math.max(0, head[0] - 1 - span), 0, Math.max(1, head[0]), 0);
+        g.addColorStop(0, 'rgba(20,23,28,' + fade + ')');
+        g.addColorStop(1, 'rgba(20,23,28,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, Math.max(0, head[0]), H);
+        ctx.restore();
+      }
+    }
+
+    // --- sparks tail ---
+    for (var s = 1; s <= sparks; s++) {
+      var tp = t - s * delay; if (tp < 0) continue;
+      var pp = Math.min(1, tp / dur);
+      var pt = pointAt(pp);
+      var a = Math.max(0.06, 0.55 * (1 - (s - 1) / Math.max(1, sparks)));
+      var rr = Math.max(1.2, 3.0 - s * 0.22);
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], rr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(160,196,255,' + a.toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    // --- star ---
+    if (p < 1 || t < dur + 0.9) {
+      var pos = pointAt(p);
+      var vis = Math.min(1, t / 0.35);
+      var alpha = vis * (t > dur ? Math.max(0, 1 - (t - dur) / 0.9) : 1);
+      if (alpha > 0.01) {
+        var rr2 = star / 2;
+        var gr = ctx.createRadialGradient(pos[0], pos[1], 0, pos[0], pos[1], rr2);
+        gr.addColorStop(0, 'rgba(191,216,255,' + (0.9 * glow * alpha).toFixed(3) + ')');
+        gr.addColorStop(0.45, 'rgba(79,140,255,' + (0.34 * glow * alpha).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(79,140,255,0)');
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], rr2, 0, Math.PI * 2); ctx.fillStyle = gr; ctx.fill();
+
+        // core
+        var cg = ctx.createRadialGradient(pos[0], pos[1], 0, pos[0], pos[1], 7);
+        cg.addColorStop(0, 'rgba(255,255,255,' + alpha + ')');
+        cg.addColorStop(0.5, 'rgba(191,220,255,' + (0.8 * alpha) + ')');
+        cg.addColorStop(1, 'rgba(79,140,255,0)');
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], 7, 0, Math.PI * 2); ctx.fillStyle = cg; ctx.fill();
+
+        var dot = Math.max(2, Math.min(5, star * 0.11));
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], dot, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,' + alpha + ')'; ctx.fill();
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+
+  // status phrases
+  var phrases = ['Инициализация датчиков и оборудования…', 'Сбор данных о системе…', 'Проверка накопителей (SMART)…',
+                 'Чтение журнала событий…', 'Подготовка интерфейса…', 'Почти готово…'];
+  var pi = 0;
+  setInterval(function () { pi = (pi + 1) % phrases.length; $('status').textContent = phrases[pi]; }, 800);
+
+  function refreshOutputs() {
+    $('oDur').value = num('pDur').toFixed(1);
+    $('oStar').value = Math.round(num('pStar'));
+    $('oGlow').value = num('pGlow').toFixed(2);
+    $('oLine').value = num('pLine').toFixed(1);
+    $('oSparks').value = Math.round(num('pSparks'));
+    $('oDelay').value = num('pDelay').toFixed(2);
+    $('oTrail').value = $('pTrail').checked ? 'да' : 'нет';
+    $('oFade').value = num('pFade').toFixed(2);
+    $('oLoop').value = $('pLoop').checked ? 'да' : 'нет';
+    $('json').textContent = JSON.stringify({
+      duration: num('pDur'), starSize: Math.round(num('pStar')), glow: num('pGlow'), lineWidth: num('pLine'),
+      sparks: Math.round(num('pSparks')), sparkDelay: num('pDelay'), trail: $('pTrail').checked,
+      fade: num('pFade'), loop: $('pLoop').checked,
+      path: PTS.map(function (p, i) { return (i ? 'L' : 'M') + p[0] + ',' + p[1]; }).join(' ')
+    });
+  }
+  ['pDur','pStar','pGlow','pLine','pSparks','pDelay','pTrail','pFade','pLoop'].forEach(function (id) {
+    $(id).addEventListener('input', function () { refreshOutputs(); if (id === 'pDur') { t0 = performance.now(); } });
+  });
+  document.getElementById('play').addEventListener('click', function () { t0 = performance.now(); });
+  document.getElementById('copy').addEventListener('click', function () {
+    var s = JSON.stringify(JSON.parse($('json').textContent));
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function () {});
+    else { try { $('json').select(); document.execCommand('copy'); } catch (e) {} }
+  });
+
+  fit(); refreshOutputs(); t0 = performance.now();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

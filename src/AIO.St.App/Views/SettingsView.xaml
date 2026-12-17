@@ -50,6 +50,23 @@
                     <TextBlock Text="{Binding [alerts_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding [alerts_range_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,16" TextWrapping="Wrap" />
 
+                    <TextBlock Text="{Binding [settings_system], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" Margin="0,0,0,8" />
+
+                    <CheckBox Content="{Binding [settings_autostart], Source={x:Static loc:Loc.Instance}}"
+                              IsChecked="{Binding AutoStart, Mode=TwoWay}" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding [settings_autostart_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,14" TextWrapping="Wrap" />
+
+                    <TextBlock Text="{Binding [settings_report_dir], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBox Width="300" Text="{Binding ReportDir, Mode=OneWay}" IsReadOnly="True" />
+                        <Button Content="{Binding [settings_report_dir_browse], Source={x:Static loc:Loc.Instance}}" Command="{Binding ChooseReportDirCommand}" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding [settings_report_dir_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,16" TextWrapping="Wrap" />
+
+                    <CheckBox Content="{Binding [settings_webdash], Source={x:Static loc:Loc.Instance}}"
+                              IsChecked="{Binding WebDashEnabled, Mode=TwoWay}" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding [settings_webdash_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,16" TextWrapping="Wrap" />
+
                     <TextBlock Text="{Binding ThemeText}" Margin="0,0,0,16" />
 
                     <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" />

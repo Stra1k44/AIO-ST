@@ -122,6 +122,7 @@ public partial class StressViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartAllCommand))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
     private bool _isRunning;
 
@@ -778,6 +779,99 @@ public partial class StressViewModel : ObservableObject
         }
     }
 
+    /// <summary>"Всё сразу" (express): CPU → memory → GPU → disk one after another, then the usual summary.</summary>
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    private async Task StartAllAsync()
+    {
+        if (IsRunning) return;
+
+        if (!TryResolveDurationSeconds(out var durationSec))
+        {
+            Status = Loc.Instance["stress_bad_duration"];
+            return;
+        }
+        if (!TryParseLimit(MaxTempText, out var maxTemp, allowEmpty: false))
+        {
+            Status = Loc.Instance["stress_no_temp"];
+            return;
+        }
+        if (!TryParseLimit(MaxGpuTempText, out var maxGpuTemp, allowEmpty: true))
+        {
+            Status = Loc.Instance["stress_bad_gpu_temp"];
+            return;
+        }
+
+        var kinds = new[] { StressKind.Cpu, StressKind.Memory, StressKind.Gpu, StressKind.Disk };
+        int per = Math.Max(4, durationSec / kinds.Length);
+
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        IsRunning = true;
+        Progress = 0;
+        ResetCurrent();
+        _runTotalSeconds = per * kinds.Length;
+        AddLog(string.Format(Loc.Instance["stress_express_started"], kinds.Length, per));
+
+        try
+        {
+            int done = 0;
+            foreach (var k in kinds)
+            {
+                if (ct.IsCancellationRequested) break;
+                var opt = Kinds.FirstOrDefault(o => o.Kind == k);
+                if (opt is not null) SelectedKind = opt;
+
+                var config = new StressConfig
+                {
+                    Kind = k,
+                    Duration = TimeSpan.FromSeconds(per),
+                    MaxTemperatureC = maxTemp,
+                    MaxGpuTemperatureC = maxGpuTemp,
+                    StopOnFirstError = StopOnFirstError,
+                    Threads = _threads
+                };
+
+                var progress = new Progress<StressSample>(OnSample);
+                var result = await _runner.RunAsync(config, progress, ct);
+                if (result is not null)
+                {
+                    AddLog((opt?.Title ?? k.ToString()) + ": " + result.Summary);
+                    ApplySummary(result);
+                    AppState.AddStress(result);
+                }
+                done++;
+                Progress = (double)done / kinds.Length * 100;
+            }
+
+            if (!ct.IsCancellationRequested)
+            {
+                Progress = 100;
+                SetStatusKey("stress_done");
+            }
+            else
+            {
+                SetStatusKey("stress_cancelled");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatusKey("stress_cancelled");
+            AddLog(Status);
+        }
+        catch (Exception ex)
+        {
+            _statusKey = null;
+            Status = string.Format(Loc.Instance["stress_error"], ex.Message);
+            AddLog(Status);
+        }
+        finally
+        {
+            IsRunning = false;
+            try { _cts?.Dispose(); } catch { }
+            _cts = null;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanStop))]
     private void Stop()
     {
@@ -951,7 +1045,7 @@ public partial class StressViewModel : ObservableObject
             var r = new SensorReading();
             if (items is null) return r;
 
-            double? cpuTemp = null, gpuTemp = null;
+            double? cpuTempPref = null, cpuTempFallback = null, gpuTemp = null;
             double? cpuLoadPref = null, cpuLoadFallback = null, gpuLoad = null, ramLoad = null;
             double? cpuClockPref = null, cpuClockFallback = null, gpuClock = null;
             double? cpuPowerPref = null, cpuPowerFallback = null, gpuPower = null;
@@ -982,8 +1076,25 @@ public partial class StressViewModel : ObservableObject
                 switch (s.Kind)
                 {
                     case SensorKind.Temperature:
-                        if (isGpu) gpuTemp = Max(gpuTemp, val);
-                        else if (isCpu) cpuTemp = Max(cpuTemp, val);
+                        if (isGpu)
+                        {
+                            gpuTemp = Max(gpuTemp, val);
+                        }
+                        else if (isCpu)
+                        {
+                            // LHM reports "CPU Core #N Distance to TjMax" as Temperature, but it is the
+                            // headroom to TjMax (bigger = cooler) — skip it. Prefer Package / Core Max / Tctl / Tdie.
+                            if (name.Contains("Distance", StringComparison.OrdinalIgnoreCase)
+                                || name.Contains("TjMax", StringComparison.OrdinalIgnoreCase))
+                                break;
+                            if (name.Contains("Package", StringComparison.OrdinalIgnoreCase)
+                                || name.Contains("Core Max", StringComparison.OrdinalIgnoreCase)
+                                || name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+                                || name.Contains("Tdie", StringComparison.OrdinalIgnoreCase))
+                                cpuTempPref = Max(cpuTempPref, val);
+                            else
+                                cpuTempFallback = Max(cpuTempFallback, val);
+                        }
                         break;
                     case SensorKind.Load:
                         if (isGpu)
@@ -1043,7 +1154,7 @@ public partial class StressViewModel : ObservableObject
                 }
             }
 
-            r.CpuTemp = cpuTemp;
+            r.CpuTemp = cpuTempPref ?? cpuTempFallback;
             r.CpuLoad = cpuLoadPref ?? cpuLoadFallback;
             r.CpuClock = cpuClockPref ?? cpuClockFallback;
             r.CpuPower = cpuPowerPref ?? cpuPowerFallback;

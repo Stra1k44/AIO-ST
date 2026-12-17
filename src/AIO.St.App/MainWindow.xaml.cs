@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         IHardwareCollector hardware = new HardwareCollector();
         _sensors = new SensorService();
         try { _sensors.Open(); } catch { /* no sensors available — the app keeps working */ }
+        WebDashboardHost.Attach(_sensors);
 
         ISmartService smart = new SmartService();
         IEventLogService events = new EventLogService();

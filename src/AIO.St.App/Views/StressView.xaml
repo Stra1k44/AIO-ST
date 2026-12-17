@@ -63,6 +63,8 @@
                                   Content="{Binding [stress_stop_on_error], Source={x:Static loc:Loc.Instance}}"
                                   IsChecked="{Binding StopOnFirstError, Mode=TwoWay}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,10">
+                            <Button Content="{Binding [stress_express], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding StartAllCommand}" Margin="0,0,8,0" ToolTip="{Binding [stress_express_hint], Source={x:Static loc:Loc.Instance}}" />
                             <Button Content="{Binding [common_start], Source={x:Static loc:Loc.Instance}}"
                                     Style="{StaticResource AccentButton}" Command="{Binding StartCommand}" Margin="0,0,8,0" MinWidth="96" />
                             <Button Content="{Binding [common_stop], Source={x:Static loc:Loc.Instance}}"
@@ -223,7 +225,9 @@
                         <Button Content="{Binding [stress_open_log], Source={x:Static loc:Loc.Instance}}"
                                 Command="{Binding OpenLogCommand}" Margin="0,0,8,0" />
                         <Button Content="{Binding [stress_open_log_folder], Source={x:Static loc:Loc.Instance}}"
-                                Command="{Binding OpenLogFolderCommand}" />
+                                Command="{Binding OpenLogFolderCommand}" Margin="0,0,8,0" />
+                        <Button Content="{Binding [stress_export_png], Source={x:Static loc:Loc.Instance}}"
+                                Click="OnExportChartPngClick" />
                     </WrapPanel>
                     <ItemsControl ItemsSource="{Binding Logs}">
                         <ItemsControl.ItemTemplate>

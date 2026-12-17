@@ -7,15 +7,6 @@
         Topmost="True" WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI">
-    <Window.Resources>
-        <Storyboard x:Key="SplashStory">
-            <!-- Pulse line is drawn left-to-right together with the progress bar (4 s) -->
-            <RectAnimation Storyboard.TargetName="PulseClip" Storyboard.TargetProperty="Rect"
-                           From="0,0,0,64" To="0,0,430,64" Duration="0:0:4" FillBehavior="HoldEnd" />
-            <DoubleAnimation Storyboard.TargetName="PulseGlow" Storyboard.TargetProperty="Opacity"
-                             From="0.45" To="1" Duration="0:0:0.8" AutoReverse="True" RepeatBehavior="Forever" />
-        </Storyboard>
-    </Window.Resources>
     <Border CornerRadius="16" Background="#14171C" BorderBrush="#2A313D" BorderThickness="1">
         <Grid Margin="36,28,36,24">
             <Grid.RowDefinitions>
@@ -39,15 +30,41 @@
             <Canvas Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Width="430" Height="64" ClipToBounds="True">
                 <!-- dim full line (background), same sharp shape as the app icon -->
                 <Path Data="M0,34 L180,34 L192,22 L204,54 L216,8 L229,34 L430,34"
-                      Stroke="#2B3B57" StrokeThickness="2" StrokeLineJoin="Bevel" />
-                <!-- bright line revealed left-to-right by the animated clip -->
+                      Stroke="#2B3B57" StrokeThickness="2.9" StrokeLineJoin="Bevel" />
+                <!-- bright line, clipped to the head of the star (X of the point on the path) -->
                 <Path x:Name="PulseGlow" Data="M0,34 L180,34 L192,22 L204,54 L216,8 L229,34 L430,34"
-                      Stroke="#4F8CFF" StrokeThickness="2.6" StrokeLineJoin="Bevel"
+                      Stroke="#4F8CFF" StrokeThickness="3.1" StrokeLineJoin="Bevel"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round">
                     <Path.Clip>
                         <RectangleGeometry x:Name="PulseClip" Rect="0,0,0,64" />
                     </Path.Clip>
                 </Path>
+
+                <!-- Fading tail: everything left of (head - span) is hidden with the card background,
+                     and the last "span" pixels fade into the background (comet-like tail) -->
+                <Rectangle x:Name="MaskLeft" Height="64" Width="0" Canvas.Left="0" Canvas.Top="0" Fill="#14171C" />
+                <Rectangle x:Name="FadeRect" Height="64" Width="0" Canvas.Left="0" Canvas.Top="0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                            <GradientStop Color="#FF14171C" Offset="0" />
+                            <GradientStop Color="#0014171C" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+
+                <!-- Star: white core with a soft edge (no wide halo) -->
+                <Canvas x:Name="StarHost" Width="0" Height="0" Opacity="0">
+                    <Ellipse Width="16" Height="16" Canvas.Left="-8" Canvas.Top="-8">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop Color="#FFFFFFFF" Offset="0" />
+                                <GradientStop Color="#CCD6E6FF" Offset="0.5" />
+                                <GradientStop Color="#004F8CFF" Offset="1" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse Width="4.5" Height="4.5" Canvas.Left="-2.25" Canvas.Top="-2.25" Fill="#FFFFFF" />
+                </Canvas>
             </Canvas>
 
             <Grid Grid.Row="2" Margin="0,0,0,10">

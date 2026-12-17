@@ -48,4 +48,11 @@ public static class AppSettings
 
     /// <summary>GPU temperature alert threshold, °C.</summary>
     public static double GpuTempLimitC { get; set; } = 80;
+
+    /// <summary>Folder for generated reports (empty = default log folder next to the exe).</summary>
+    public static string ReportDir { get; set; } = string.Empty;
+
+    /// <summary>LAN web dashboard (http://+:{WebDashPort}/).</summary>
+    public static bool WebDashEnabled { get; set; }
+    public static int WebDashPort { get; set; } = 8099;
 }

@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.Core.Services;
@@ -43,6 +45,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _alertsEnabled;
     [ObservableProperty] private string _cpuLimitText = string.Empty;
     [ObservableProperty] private string _gpuLimitText = string.Empty;
+    [ObservableProperty] private bool _autoStart;
+    [ObservableProperty] private string _reportDir = string.Empty;
+    [ObservableProperty] private bool _webDashEnabled;
 
     public SettingsViewModel(ILocalizer localizer)
     {
@@ -64,7 +69,42 @@ public partial class SettingsViewModel : ObservableObject
         _alertsEnabled = AppSettings.AlertsEnabled;
         _cpuLimitText = FormatLimit(AppSettings.CpuTempLimitC);
         _gpuLimitText = FormatLimit(AppSettings.GpuTempLimitC);
+        _autoStart = AIO.St.App.Services.AutoStart.IsEnabled();
+        _reportDir = string.IsNullOrWhiteSpace(AppSettings.ReportDir) ? AppPaths.LogDir : AppSettings.ReportDir;
+        _webDashEnabled = AppSettings.WebDashEnabled;
         _initialized = true;
+    }
+
+    partial void OnAutoStartChanged(bool value)
+    {
+        AIO.St.App.Services.AutoStart.Set(value);
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnWebDashEnabledChanged(bool value)
+    {
+        WebDashboardHost.Apply(value);
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    [RelayCommand]
+    private void ChooseReportDir()
+    {
+        try
+        {
+            var dlg = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = Loc.Instance["settings_report_dir"],
+                InitialDirectory = Directory.Exists(ReportDir) ? ReportDir : AppPaths.LogDir
+            };
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+            {
+                AppSettings.ReportDir = dlg.FolderName;
+                ReportDir = dlg.FolderName;
+                if (_initialized) Status = Loc.Instance["settings_saved"];
+            }
+        }
+        catch { }
     }
 
     private void RefreshOptionTitles()

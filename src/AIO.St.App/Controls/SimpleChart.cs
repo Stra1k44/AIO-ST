@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using AIO.St.Core.Models;
 
@@ -10,6 +11,9 @@ public sealed class ChartSeries
     public string Name { get; set; } = string.Empty;
     public Color Color { get; set; } = Color.FromRgb(0x4F, 0x8C, 0xFF);
     public List<double> Values { get; set; } = new();
+
+    /// <summary>Optional timestamps for the time axis (same length as Values or null).</summary>
+    public List<DateTime>? Times { get; set; }
 
     /// <summary>Optional explicit sensor kind for vertical auto-scaling. When null, inferred from Unit/Name.</summary>
     public SensorKind? Kind { get; set; }
@@ -24,12 +28,36 @@ public sealed class ChartSeries
 /// <summary>
 /// Lightweight line chart rendered directly with DrawingContext (no third-party libs).
 /// Vertical scale is chosen automatically per series type/data (falls back to 0..100).
+/// Shows a time axis (X) and a sensor/unit title (Y). History is scrollable: mouse wheel
+/// or click-drag left/right moves the visible window (150 points by default).
 /// </summary>
 public sealed class SimpleChart : FrameworkElement
 {
     private enum ScaleKind { Unknown, Load, Temperature, Voltage, Clock, Fan, Power }
 
+    /// <summary>How many points are visible in the scroll window.</summary>
+    public const int WindowPoints = 150;
+
     private readonly List<ChartSeries> _series = new();
+
+    private int _shift;   // 0 = follow the latest data; > 0 = scrolled back by N points
+    private int _count;   // max number of points in the series at the last SetSeries
+    private Rect _plotRect;
+
+    private bool _dragging;
+    private double _dragX0;
+    private int _dragShift0;
+
+    public SimpleChart()
+    {
+        ClipToBounds = true;
+        Focusable = false;
+        MouseWheel += OnMouseWheel;
+        MouseLeftButtonDown += OnMouseDown;
+        MouseMove += OnMouseMove;
+        MouseLeftButtonUp += OnMouseUp;
+        LostMouseCapture += (_, _) => { _dragging = false; };
+    }
 
     public static readonly DependencyProperty SeriesProperty = DependencyProperty.Register(
         nameof(Series), typeof(IEnumerable<ChartSeries>), typeof(SimpleChart),
@@ -67,13 +95,78 @@ public sealed class SimpleChart : FrameworkElement
         _series.Clear();
         if (series is not null)
             _series.AddRange(series);
+
+        int newCount = 0;
+        foreach (var s in _series)
+            if (s?.Values is not null && s.Values.Count > newCount) newCount = s.Values.Count;
+
+        // While scrolled back, keep the viewport anchored on the same points as new data arrives.
+        if (_shift > 0 && newCount > _count) _shift += newCount - _count;
+        _count = newCount;
+        ClampShift();
         InvalidateVisual();
     }
 
     public void Clear()
     {
         _series.Clear();
+        _count = 0;
+        _shift = 0;
         InvalidateVisual();
+    }
+
+    private int MaxShift()
+    {
+        int window = Math.Min(_count, WindowPoints);
+        return Math.Max(0, _count - window);
+    }
+
+    private void ClampShift()
+    {
+        int max = MaxShift();
+        if (_shift < 0) _shift = 0;
+        if (_shift > max) _shift = max;
+    }
+
+    private void OnMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (MaxShift() <= 0) return;
+        int window = Math.Min(_count, WindowPoints);
+        int step = Math.Max(1, window / 10);
+        _shift += Math.Sign(e.Delta) * step;
+        ClampShift();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    private void OnMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (MaxShift() <= 0) return;
+        _dragging = true;
+        _dragX0 = e.GetPosition(this).X;
+        _dragShift0 = _shift;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+        if (_plotRect.Width <= 1) return;
+        int window = Math.Min(_count, WindowPoints);
+        double dx = e.GetPosition(this).X - _dragX0;
+        // dragging right moves the window into the past (increases shift)
+        _shift = _dragShift0 + (int)(dx * window / _plotRect.Width);
+        ClampShift();
+        InvalidateVisual();
+    }
+
+    private void OnMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        ReleaseMouseCapture();
+        e.Handled = true;
     }
 
     private static ScaleKind ResolveScale(ChartSeries s)
@@ -200,7 +293,10 @@ public sealed class SimpleChart : FrameworkElement
 
         dc.DrawRoundedRectangle(bg, new Pen(border, 1), new Rect(0, 0, w, h), 10, 10);
 
-        var plot = new Rect(46, 26, Math.Max(1, w - 46 - 14), Math.Max(1, h - 26 - 24));
+        // Left margin: y-numbers + vertical axis title; bottom: time labels (+ scroll indicator).
+        const double left = 58, top = 26, right = 14, bottom = 20;
+        var plot = new Rect(left, top, Math.Max(1, w - left - right), Math.Max(1, h - top - bottom));
+        _plotRect = plot;
 
         var typeface = new Typeface("Segoe UI");
 
@@ -246,6 +342,7 @@ public sealed class SimpleChart : FrameworkElement
             {
                 double shift = row * 15;
                 plot = new Rect(plot.Left, plot.Top + shift, plot.Width, Math.Max(1, plot.Height - shift));
+                _plotRect = plot;
             }
         }
 
@@ -269,6 +366,23 @@ public sealed class SimpleChart : FrameworkElement
         dc.DrawLine(gridPen, new Point(plot.Left, plot.Top), new Point(plot.Left, plot.Bottom));
         dc.DrawLine(gridPen, new Point(plot.Left, plot.Bottom), new Point(plot.Right, plot.Bottom));
 
+        // Y axis title: sensor name (and unit) rotated -90°, along the left side
+        {
+            string yTitle = _series.Count == 1
+                ? Shorten(_series[0].Name, 30)
+                : (_series.Count > 1 ? "Значения" : string.Empty);
+            if (!string.IsNullOrWhiteSpace(yTitle))
+            {
+                var ftT = new FormattedText(yTitle, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    typeface, 10, textBrush, ppd);
+                double cx = 12;
+                double cy = plot.Top + plot.Height / 2 + ftT.Width / 2;
+                dc.PushTransform(new RotateTransform(-90, cx, cy));
+                dc.DrawText(ftT, new Point(cx, cy));
+                dc.Pop();
+            }
+        }
+
         // legend dots + text
         foreach (var (text, x0, y0, color) in legend)
         {
@@ -287,24 +401,56 @@ public sealed class SimpleChart : FrameworkElement
             return;
         }
 
+        // visible window [start..end)
+        int window = Math.Min(_count, WindowPoints);
+        int maxShift = Math.Max(0, _count - window);
+        if (_shift > maxShift) _shift = maxShift;
+        if (_shift < 0) _shift = 0;
+        int end = _count - _shift;
+        int start = Math.Max(0, end - window);
+        if (end <= start) end = Math.Min(_count, start + 1);
+        double span = Math.Max(1, end - start - 1);
+
+        // X axis: time labels (from series times when present, otherwise synthesised "now - N")
+        {
+            var times = _series.Select(s => s.Times).FirstOrDefault(t => t is not null && t.Count > 0);
+            var now = DateTime.Now;
+            int labels = plot.Width < 260 ? 3 : 4;
+            for (int k = 0; k < labels; k++)
+            {
+                int idx = start + (int)Math.Round(k * (end - 1 - start) / (double)(labels - 1));
+                if (idx < 0) idx = 0;
+                DateTime t = times is not null && idx < times.Count
+                    ? times[idx]
+                    : now.AddSeconds(idx - (_count - 1));
+                var ft = new FormattedText(t.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 9, textBrush, ppd);
+                double x = plot.Left + plot.Width * (idx - start) / span;
+                x = Math.Clamp(x - ft.Width / 2, plot.Left - 2, plot.Right - ft.Width + 2);
+                dc.DrawText(ft, new Point(x, plot.Bottom + 2));
+            }
+        }
+
         foreach (var s in _series)
         {
             var vals = s.Values;
             if (vals.Count < 2) continue;
 
-            int maxPoints = Math.Max(2, (int)plot.Width); // down-sample for very long series
-            int stride = Math.Max(1, vals.Count / maxPoints);
+            int sEnd = Math.Min(end, vals.Count);
+            int sStart = Math.Min(start, sEnd);
+            if (sEnd - sStart < 2) continue;
+
             double denom = mixed ? (s.Scale > 0 ? s.Scale : 1.0) : maxVal;
 
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
             {
                 bool started = false;
-                for (int i = 0; i < vals.Count; i += stride)
+                for (int i = sStart; i < sEnd; i++)
                 {
                     double v = vals[i];
                     if (double.IsNaN(v) || double.IsInfinity(v)) v = 0;
-                    double x = plot.Left + plot.Width * (i / (double)Math.Max(1, vals.Count - 1));
+                    double x = plot.Left + plot.Width * (i - start) / span;
                     double y = plot.Bottom - plot.Height * Math.Clamp(v / denom, 0, 1);
                     var p = new Point(x, y);
                     if (!started)
@@ -327,6 +473,27 @@ public sealed class SimpleChart : FrameworkElement
             };
             dc.DrawGeometry(null, pen, geo);
         }
+
+        // scroll indicator (only when the history is longer than the window)
+        if (maxShift > 0)
+        {
+            double trackW = plot.Width;
+            double frac = window / (double)_count;
+            double thumbW = Math.Max(18, trackW * frac);
+            double pos = maxShift > 0 ? (double)(maxShift - _shift) / maxShift : 1.0; // 0 = oldest .. 1 = newest
+            double tx = plot.Left + (trackW - thumbW) * pos;
+            double ty = plot.Bottom - 4;
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x24, 0x2B, 0x36)), null,
+                new Rect(plot.Left, ty, trackW, 3), 1.5, 1.5);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x4F, 0x8C, 0xFF)), null,
+                new Rect(tx, ty, thumbW, 3), 1.5, 1.5);
+        }
+    }
+
+    private static string Shorten(string? text, int max)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length <= max) return text ?? string.Empty;
+        return text.Substring(0, Math.Max(1, max - 1)).TrimEnd() + "…";
     }
 
     private static bool MixedScales(IReadOnlyList<ChartSeries> series)

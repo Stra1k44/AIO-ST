@@ -26,6 +26,9 @@ public partial class SensorRow : ObservableObject
     [ObservableProperty] private double _min;
     [ObservableProperty] private double _max;
 
+    /// <summary>Checked in the sensor table -> this sensor has its chart on the right.</summary>
+    [ObservableProperty] private bool _inChart;
+
     public string Label => $"{Hardware} · {Name} ({Unit})".Trim();
 
     public SensorRow(string key, SensorItem item)
@@ -51,6 +54,7 @@ public partial class SensorRow : ObservableObject
 public partial class ChartSlot : ObservableObject
 {
     public List<double> Values { get; } = new();
+    public List<DateTime> Times { get; } = new();
 
     [ObservableProperty] private SensorRow? _selectedSensor;
     [ObservableProperty] private IReadOnlyList<ChartSeries> _series = Array.Empty<ChartSeries>();
@@ -61,6 +65,7 @@ public partial class ChartSlot : ObservableObject
     {
         // A new sensor starts from a clean chart.
         Values.Clear();
+        Times.Clear();
         RebuildSeries();
     }
 
@@ -85,11 +90,12 @@ public partial class ChartSlot : ObservableObject
         {
             new ChartSeries
             {
-                Name = $"{sel.Hardware} · {sel.Name} ({sel.Unit})".Trim(),
+                Name = $"{sel.Name} ({sel.Unit})".Trim(),
                 Color = ColorFor(sel.Kind),
                 Values = copy,
                 Kind = sel.Kind,
-                Unit = sel.Unit
+                Unit = sel.Unit,
+                Times = Times.Count > 0 ? new List<DateTime>(Times) : null
             }
         };
     }
@@ -113,11 +119,12 @@ public partial class MonitoringViewModel : ObservableObject
     private readonly DispatcherTimer _timer;
     private bool _busy;
     private bool _defaultsApplied;
+    private bool _syncing;
     private int _intervalMs;
 
     private const int MaxChartPoints = 300;
     private const int DefaultSlots = 4;
-    public const int MaxSlots = 10;
+    public const int MaxSlots = 12;
 
     public ObservableCollection<SensorRow> Sensors { get; } = new();
     public ObservableCollection<ChartSlot> Slots { get; } = new();
@@ -125,6 +132,9 @@ public partial class MonitoringViewModel : ObservableObject
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private string _countText = string.Empty;
     [ObservableProperty] private bool _hasSensors;
+
+    /// <summary>How many chart columns the right panel fits (1/2/3) — updated by the view on resize.</summary>
+    [ObservableProperty] private int _chartColumns = 1;
 
     public event Action? ChartUpdated;
 
@@ -189,7 +199,11 @@ public partial class MonitoringViewModel : ObservableObject
                 all = null;
             }
 
-            if (all is not null) ApplyRows(all);
+            if (all is not null)
+            {
+                ApplyRows(all);
+                AppendHistory();
+            }
 
             // Append the current value of each slot's sensor to its own series.
             foreach (var slot in Slots)
@@ -200,8 +214,12 @@ public partial class MonitoringViewModel : ObservableObject
                 var row = _map.TryGetValue(sel.Key, out var current) ? current : sel;
                 var v = row.Value;
                 slot.Values.Add(double.IsNaN(v) || double.IsInfinity(v) ? 0 : v);
+                slot.Times.Add(DateTime.Now);
                 if (slot.Values.Count > MaxChartPoints)
+                {
                     slot.Values.RemoveRange(0, slot.Values.Count - MaxChartPoints);
+                    slot.Times.RemoveRange(0, slot.Times.Count - MaxChartPoints);
+                }
                 slot.RebuildSeries();
             }
 
@@ -212,6 +230,40 @@ public partial class MonitoringViewModel : ObservableObject
             _busy = false;
         }
     }
+
+    // ---- auto-saved monitoring history: log\monitor-history-YYYYMMDD.csv (time;hardware;sensor;value;unit) ----
+    private DateTime _lastHistoryWrite = DateTime.MinValue;
+
+    private void AppendHistory()
+    {
+        var now = DateTime.Now;
+        if ((now - _lastHistoryWrite).TotalSeconds < 5) return;
+        _lastHistoryWrite = now;
+        try
+        {
+            var dir = AppPaths.LogDir;
+            Directory.CreateDirectory(dir);
+            var file = Path.Combine(dir, $"monitor-history-{now:yyyyMMdd}.csv");
+            var sb = new StringBuilder();
+            if (!File.Exists(file)) sb.AppendLine("time;hardware;sensor;value;unit");
+            var ts = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            foreach (var slot in Slots)
+            {
+                var s = slot.SelectedSensor;
+                if (s is null) continue;
+                sb.Append(ts).Append(';')
+                  .Append(CleanField(s.Hardware)).Append(';')
+                  .Append(CleanField(s.Name)).Append(';')
+                  .Append(s.Value.ToString("0.##", CultureInfo.InvariantCulture)).Append(';')
+                  .Append(CleanField(s.Unit)).AppendLine();
+            }
+            if (sb.Length > 0) File.AppendAllText(file, sb.ToString(), new UTF8Encoding(false));
+        }
+        catch { /* history is best-effort */ }
+    }
+
+    private static string CleanField(string? s)
+        => string.IsNullOrEmpty(s) ? string.Empty : s.Replace(';', ',').Replace('\n', ' ').Replace('\r', ' ');
 
     private void ApplyRows(IReadOnlyList<SensorItem> all)
     {
@@ -227,6 +279,7 @@ public partial class MonitoringViewModel : ObservableObject
             else
             {
                 row = new SensorRow(key, item);
+                row.PropertyChanged += OnSensorRowChanged;
                 _map[key] = row;
                 Sensors.Add(row);
             }
@@ -260,14 +313,71 @@ public partial class MonitoringViewModel : ObservableObject
         if (!_defaultsApplied && Sensors.Count > 0)
         {
             _defaultsApplied = true;
-            ApplyDefaultSlots();
+            LoadOrApplyDefaultSlots();
         }
+    }
+
+    private const string SlotsFile = "monitor-slots.json";
+
+    private sealed class SlotsFileDto
+    {
+        public List<string> slots { get; set; } = new();
+    }
+
+    /// <summary>Restores the saved set of charts (sensor keys); falls back to the defaults on first run.</summary>
+    private void LoadOrApplyDefaultSlots()
+    {
+        try
+        {
+            var path = Path.Combine(AppPaths.LogDir, SlotsFile);
+            if (File.Exists(path))
+            {
+                var dto = System.Text.Json.JsonSerializer.Deserialize<SlotsFileDto>(File.ReadAllText(path));
+                var keys = dto?.slots ?? new List<string>();
+                _syncing = true;
+                try
+                {
+                    foreach (var key in keys)
+                    {
+                        if (Slots.Count >= MaxSlots) break;
+                        var row = Sensors.FirstOrDefault(r => r.Key == key);
+                        if (row is null) continue;
+                        var slot = Slots.FirstOrDefault(s => s.SelectedSensor is null) ?? NewSlot();
+                        if (!Slots.Contains(slot)) Slots.Add(slot);
+                        slot.SelectedSensor = row;
+                    }
+                }
+                finally { _syncing = false; }
+                SyncChecks();
+                return;
+            }
+        }
+        catch { /* corrupted file -> fall back to defaults */ }
+
+        ApplyDefaultSlots();
+    }
+
+    /// <summary>Persists the current chart set so the same sensors come back on the next start.</summary>
+    private void SaveSlots()
+    {
+        try
+        {
+            var dir = AppPaths.LogDir;
+            Directory.CreateDirectory(dir);
+            var dto = new SlotsFileDto
+            {
+                slots = Slots.Where(s => s.SelectedSensor is not null).Select(s => s.SelectedSensor!.Key).ToList()
+            };
+            File.WriteAllText(Path.Combine(dir, SlotsFile), System.Text.Json.JsonSerializer.Serialize(dto));
+        }
+        catch { }
     }
 
     private void ApplyDefaultSlots()
     {
         if (Slots.Count < DefaultSlots) return;
 
+        _syncing = true;
         Slots[0].SelectedSensor =
             Sensors.FirstOrDefault(r => r.Kind == SensorKind.Temperature &&
                                         r.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
@@ -282,6 +392,69 @@ public partial class MonitoringViewModel : ObservableObject
                                    ?? Sensors.FirstOrDefault(r => r.Kind == SensorKind.Power);
 
         Slots[3].SelectedSensor = Sensors.FirstOrDefault(r => r.Kind == SensorKind.Fan);
+        _syncing = false;
+        SyncChecks();
+    }
+
+    // ---- Checkbox <-> chart slot sync (sensor table) ----
+
+    private void OnSensorRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_syncing) return;
+        if (e.PropertyName != nameof(SensorRow.InChart) || sender is not SensorRow row) return;
+
+        _syncing = true;
+        try
+        {
+            if (row.InChart) EnsureSlotFor(row);
+            else RemoveSlotsFor(row);
+        }
+        finally { _syncing = false; }
+        SaveSlots();
+    }
+
+    private void OnSlotChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_syncing) return;
+        if (e.PropertyName != nameof(ChartSlot.SelectedSensor)) return;
+        SyncChecks();
+        SaveSlots();
+    }
+
+    /// <summary>Sets the table checkboxes to match the currently shown chart slots.</summary>
+    private void SyncChecks()
+    {
+        bool prev = _syncing;
+        _syncing = true;
+        try
+        {
+            foreach (var row in Sensors)
+                row.InChart = Slots.Any(s => ReferenceEquals(s.SelectedSensor, row));
+        }
+        finally { _syncing = prev; }
+    }
+
+    private void EnsureSlotFor(SensorRow row)
+    {
+        if (Slots.Any(s => ReferenceEquals(s.SelectedSensor, row))) return;
+        if (Slots.Count >= MaxSlots)
+        {
+            row.InChart = false; // limit reached — keep the checkbox off
+            return;
+        }
+
+        var slot = Slots.FirstOrDefault(s => s.SelectedSensor is null) ?? NewSlot();
+        if (!Slots.Contains(slot)) Slots.Add(slot);
+        slot.SelectedSensor = row;
+    }
+
+    private void RemoveSlotsFor(SensorRow row)
+    {
+        for (int i = Slots.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(Slots[i].SelectedSensor, row))
+                Slots.RemoveAt(i);
+        }
     }
 
     public string SlotEmptyText => Loc.Instance["mon_slot_empty"];
@@ -290,6 +463,7 @@ public partial class MonitoringViewModel : ObservableObject
     {
         var slot = new ChartSlot();
         slot.ChartHeight = 150;
+        slot.PropertyChanged += OnSlotChanged;
         return slot;
     }
 
@@ -299,14 +473,17 @@ public partial class MonitoringViewModel : ObservableObject
     {
         if (Slots.Count >= MaxSlots) return;
         Slots.Add(NewSlot());
+        SaveSlots();
     }
 
     /// <summary>Removes a chart card (at least one stays).</summary>
     [RelayCommand]
     private void RemoveSlot(ChartSlot? slot)
     {
-        if (slot is null || Slots.Count <= 1) return;
+        if (slot is null) return;
         Slots.Remove(slot);
+        SyncChecks();
+        SaveSlots();
     }
 
     private void UpdateCountText()

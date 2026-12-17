@@ -141,5 +141,20 @@
   "mon_charts": "Графики",
   "mon_chart_add": "+ График",
   "mon_chart_expand": "Развернуть / свернуть график",
-  "mon_chart_remove": "Убрать график"
+  "mon_chart_remove": "Убрать график",
+  "mon_col_chart": "График",
+  "settings_system": "Система",
+  "settings_autostart": "Автозапуск с Windows (в трей)",
+  "settings_autostart_hint": "При запуске окно сразу свернётся в трей, заставка не показывается.",
+  "settings_report_dir": "Папка для отчётов",
+  "settings_report_dir_browse": "Выбрать…",
+  "settings_report_dir_hint": "Куда сохраняются HTML/PDF/MD-отчёты. По умолчанию — папка log рядом с программой.",
+  "stress_export_png": "PNG графика",
+  "bench_ref": "Эталон, %",
+  "settings_webdash": "Веб-дашборд в локальной сети (порт 8099)",
+  "settings_webdash_hint": "Открой http://IP-этого-ПК:8099/ с телефона или другого ПК в той же сети — живые датчики. Нужен запуск от администратора.",
+  "stress_express": "Всё сразу",
+  "stress_express_hint": "CPU → память → GPU → диск по очереди, потом сводка",
+  "stress_express_started": "Экспресс: {0} видов по {1} с (CPU → память → GPU → диск)",
+  "kind_gpucompute": "GPU Compute"
 }

@@ -54,6 +54,8 @@ public partial class ReportViewModel : ObservableObject
         _sensors = sensors;
     }
 
+    private static string ReportDir => string.IsNullOrWhiteSpace(AppSettings.ReportDir) ? AppPaths.LogDir : AppSettings.ReportDir;
+
     private bool CanBuild() => !IsBuilding;
     private bool CanOpen() => HasReport && !string.IsNullOrEmpty(ReportPath) && File.Exists(ReportPath);
     private bool CanOpenFolder() => !string.IsNullOrEmpty(AiReportPath) && File.Exists(AiReportPath);
@@ -140,7 +142,9 @@ public partial class ReportViewModel : ObservableObject
             var data = await Task.Run(() => CollectReportData());
 
             var html = _report.BuildHtml(data);
-            var path = Path.Combine(AppPaths.LogDir, "aio-st-report.html");
+            var dir = ReportDir;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "aio-st-report.html");
             await Task.Run(() => File.WriteAllText(path, html, new UTF8Encoding(false)));
 
             FillVerdictLines(data);
@@ -170,7 +174,7 @@ public partial class ReportViewModel : ObservableObject
         {
             var data = await Task.Run(() => CollectReportData());
 
-            var dir = AppPaths.LogDir;
+            var dir = ReportDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
 
@@ -202,7 +206,7 @@ public partial class ReportViewModel : ObservableObject
         {
             var data = await Task.Run(() => CollectReportData());
 
-            var dir = AppPaths.LogDir;
+            var dir = ReportDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.md");
 

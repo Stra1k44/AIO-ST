@@ -98,7 +98,11 @@ internal static class Program
   smart                                   таблица SMART накопителей
   events [--days N]                       ошибки/предупреждения журналов (по умолчанию 7 дней)
   stress --kind <вид> [параметры]         стресс-тест
-        виды: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive
+        виды: cpu | cpurem | memory | gpu | gpucompute | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive | all
+        --kind gpucompute  нагрузка на вычислительные блоки GPU (OpenGL 4.3 compute shader);
+                           если compute-контекст недоступен — fallback на OpenGL-шейдер
+        --kind all         «всё сразу»: последовательно CPU → RAM → GPU → диск,
+                           каждому виду max(4 с, --seconds/4), затем общая сводка
         --seconds N        длительность, сек (по умолчанию 60)
         --threads N        число потоков (0 = по числу логических ядер)
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)

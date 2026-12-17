@@ -142,6 +142,8 @@ internal static class ResultBuilder
         StressKind.GpuAdaptive => "GPU Adaptive",
         StressKind.DiskRead => "Disk Read",
         StressKind.DiskWrite => "Disk Write",
+        StressKind.GpuCompute => "GPU Compute",
+        StressKind.All => "All",
         _ => kind.ToString()
     };
 
@@ -152,7 +154,8 @@ internal static class ResultBuilder
         // (для ИИ-отчёта это особенно критично). Power — максимум из обоих.
         return kind switch
         {
-            StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive => s.GpuTempC,
+            StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive
+                or StressKind.GpuCompute => s.GpuTempC,
             StressKind.Power => Math.Max(s.CpuTempC, s.GpuTempC),
             _ => s.CpuTempC
         };

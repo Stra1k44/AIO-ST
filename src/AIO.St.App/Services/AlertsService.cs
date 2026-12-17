@@ -143,7 +143,7 @@ public sealed class AlertsService : IDisposable
     /// </summary>
     internal static (double? Cpu, double? Gpu) ReadTemperatures(IReadOnlyList<SensorItem>? items)
     {
-        double? cpu = null, gpu = null;
+        double? cpuPref = null, cpuFallback = null, gpu = null;
         if (items is null) return (null, null);
 
         foreach (var s in items)
@@ -167,11 +167,27 @@ public sealed class AlertsService : IDisposable
                                     || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase)
                                     || name.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
 
-            if (isGpu) gpu = Max(gpu, val);
-            else if (isCpu) cpu = Max(cpu, val);
+            if (isGpu)
+            {
+                gpu = Max(gpu, val);
+            }
+            else if (isCpu)
+            {
+                // "Distance to TjMax" is headroom, not a temperature — skip it; prefer Package / Core Max / Tctl / Tdie.
+                if (name.Contains("Distance", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("TjMax", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (name.Contains("Package", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("Core Max", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("Tctl", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("Tdie", StringComparison.OrdinalIgnoreCase))
+                    cpuPref = Max(cpuPref, val);
+                else
+                    cpuFallback = Max(cpuFallback, val);
+            }
         }
 
-        return (cpu, gpu);
+        return (cpuPref ?? cpuFallback, gpu);
     }
 
     private static double Max(double? current, double value) =>

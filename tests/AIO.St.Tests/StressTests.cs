@@ -70,6 +70,7 @@ public class StressTests
         Assert.Contains(StressKind.GpuAdaptive, kinds);
         Assert.Contains(StressKind.DiskRead, kinds);
         Assert.Contains(StressKind.DiskWrite, kinds);
+        Assert.Contains(StressKind.GpuCompute, kinds);
     }
 
     [Fact]
@@ -200,6 +201,45 @@ public class StressTests
         Assert.Equal(0, result.Errors);
         Assert.True(result.Samples.Count > 0 || !string.IsNullOrWhiteSpace(result.Summary),
             "GPU Adaptive: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void GpuComputeStressEngine_Run_One_Second_Does_Not_Throw()
+    {
+        var engine = new GpuComputeStressEngine();
+        Assert.Equal(StressKind.GpuCompute, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.GpuCompute,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+        };
+
+        StressResult? result = null;
+        var ex = Record.Exception(() => result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None));
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.GpuCompute, result!.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1 || !string.IsNullOrWhiteSpace(result.Summary),
+            "GPU Compute: либо есть сэмплы, либо graceful Summary");
+    }
+
+    [Fact]
+    public void StressKindParser_Kinds_All_And_GpuCompute_Are_Parsed()
+    {
+        Assert.True(StressKindParser.TryParse("gpucompute", out var gpuCompute));
+        Assert.Equal(StressKind.GpuCompute, gpuCompute);
+
+        Assert.True(StressKindParser.TryParse("all", out var all));
+        Assert.Equal(StressKind.All, all);
+
+        Assert.True(StressKindParser.TryParse(" ALL ", out var allUpper));
+        Assert.Equal(StressKind.All, allUpper);
+
+        Assert.False(StressKindParser.TryParse("bogus", out _));
     }
 
     [Fact]

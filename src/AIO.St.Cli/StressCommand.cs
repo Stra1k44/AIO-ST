@@ -14,60 +14,7 @@ internal static class StressCommand
 {
     public static bool TryParseKind(string? text, out StressKind kind)
     {
-        switch ((text ?? string.Empty).Trim().ToLowerInvariant())
-        {
-            case "cpu":
-                kind = StressKind.Cpu;
-                return true;
-            case "cpurem":
-            case "cpuram":
-                kind = StressKind.CpuRam;
-                return true;
-            case "memory":
-            case "mem":
-                kind = StressKind.Memory;
-                return true;
-            case "gpu":
-                kind = StressKind.Gpu;
-                return true;
-            case "vram":
-                kind = StressKind.Vram;
-                return true;
-            case "disk":
-                kind = StressKind.Disk;
-                return true;
-            case "power":
-                kind = StressKind.Power;
-                return true;
-            case "network":
-            case "net":
-                kind = StressKind.Network;
-                return true;
-            case "integer":
-                kind = StressKind.Integer;
-                return true;
-            case "cache":
-                kind = StressKind.Cache;
-                return true;
-            case "linpack":
-                kind = StressKind.Linpack;
-                return true;
-            case "gpuvariable":
-                kind = StressKind.GpuVariable;
-                return true;
-            case "gpuadaptive":
-                kind = StressKind.GpuAdaptive;
-                return true;
-            case "diskread":
-                kind = StressKind.DiskRead;
-                return true;
-            case "diskwrite":
-                kind = StressKind.DiskWrite;
-                return true;
-            default:
-                kind = StressKind.Cpu;
-                return false;
-        }
+        return StressKindParser.TryParse(text, out kind);
     }
 
     public static bool TryParseInstructionSet(string? text, out CpuInstructionSet instr)
@@ -104,7 +51,7 @@ internal static class StressCommand
         var kindText = map.GetString("kind") ?? "cpu";
         if (!TryParseKind(kindText, out var kind))
         {
-            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive)");
+            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | gpucompute | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive | all)");
         }
 
         var seconds = map.GetDouble("seconds", 0.5, 86400) ?? 60;
@@ -177,6 +124,12 @@ internal static class StressCommand
             }
 
             var runner = new StressTestRunner(sensors!);
+
+            if (config.Kind == StressKind.All)
+            {
+                return RunExpress(json, seconds, config, runner);
+            }
+
             var progress = new ConsoleProgress(json);
 
             using var cts = new CancellationTokenSource();
@@ -229,6 +182,140 @@ internal static class StressCommand
         }
     }
 
+    private static readonly StressKind[] ExpressKinds =
+    {
+        StressKind.Cpu, StressKind.Memory, StressKind.Gpu, StressKind.Disk
+    };
+
+    /// <summary>Режим «всё сразу»: последовательно CPU → RAM → GPU → диск,
+    /// каждому виду max(4 с, seconds/4); по строке итога на вид + общая сводка.</summary>
+    private static int RunExpress(bool json, double seconds, StressConfig baseConfig, StressTestRunner runner)
+    {
+        double perKind = Math.Max(4.0, seconds / ExpressKinds.Length);
+
+        if (!json)
+        {
+            Console.WriteLine("Режим «всё сразу»: " + ExpressKinds.Length.ToString(CultureInfo.InvariantCulture) +
+                              " вида по " + perKind.ToString("0.##", CultureInfo.InvariantCulture) + " с (CPU → RAM → GPU → диск).");
+        }
+
+        var results = new List<StressResult>();
+        using var cts = new CancellationTokenSource();
+        ConsoleCancelEventHandler handler = (_, e) =>
+        {
+            e.Cancel = true;
+            try
+            {
+                cts.Cancel();
+                Console.Error.WriteLine("Отмена по Ctrl+C...");
+            }
+            catch
+            {
+                // Консоль недоступна — игнорируем.
+            }
+        };
+
+        Console.CancelKeyPress += handler;
+        try
+        {
+            for (int i = 0; i < ExpressKinds.Length; i++)
+            {
+                if (cts.Token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                var k = ExpressKinds[i];
+                var cfg = new StressConfig
+                {
+                    Kind = k,
+                    Duration = TimeSpan.FromSeconds(perKind),
+                    InstructionSet = baseConfig.InstructionSet,
+                    Threads = baseConfig.Threads,
+                    MaxTemperatureC = baseConfig.MaxTemperatureC,
+                };
+
+                if (!json)
+                {
+                    Console.WriteLine();
+                    Console.WriteLine("=== [" + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" +
+                                      ExpressKinds.Length.ToString(CultureInfo.InvariantCulture) + "] " +
+                                      DescribeKind(k) + " — " + perKind.ToString("0.##", CultureInfo.InvariantCulture) + " с ===");
+                }
+
+                var progress = new ConsoleProgress(json);
+                StressResult? r;
+                try
+                {
+                    r = runner.RunAsync(cfg, progress, cts.Token).GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("WARN: " + k + ": " + ex.Message);
+                    r = null;
+                }
+                progress.FlushLine();
+
+                if (r == null)
+                {
+                    r = new StressResult { Kind = k, Errors = 1, Summary = "стресс-тест не вернул результат" };
+                }
+                results.Add(r);
+
+                if (!json)
+                {
+                    Console.WriteLine("Итог " + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" +
+                                      ExpressKinds.Length.ToString(CultureInfo.InvariantCulture) + " [" +
+                                      DescribeKind(k) + "]: " + Output.Text(r.Summary));
+                }
+            }
+        }
+        finally
+        {
+            Console.CancelKeyPress -= handler;
+        }
+
+        int totalErrors = 0;
+        var parts = new List<string>();
+        foreach (var r in results)
+        {
+            totalErrors += r.Errors;
+            parts.Add(DescribeKind(r.Kind) + " — ошибок " + r.Errors.ToString(CultureInfo.InvariantCulture));
+        }
+
+        string summary = "Экспресс-стресс: " + results.Count.ToString(CultureInfo.InvariantCulture) +
+                         " вида, ошибок " + totalErrors.ToString(CultureInfo.InvariantCulture);
+
+        if (json)
+        {
+            var kinds = new List<Dictionary<string, object?>>();
+            foreach (var r in results)
+            {
+                kinds.Add(Project(r));
+            }
+            Console.WriteLine(Cli.ToJson(new Dictionary<string, object?>
+            {
+                ["mode"] = "all",
+                ["perKindSeconds"] = Math.Round(perKind, 3),
+                ["totalErrors"] = totalErrors,
+                ["summary"] = summary,
+                ["kinds"] = kinds,
+            }));
+        }
+        else
+        {
+            Console.WriteLine();
+            Console.WriteLine("--- Сводка ---");
+            if (parts.Count > 0)
+            {
+                Console.WriteLine("Виды: " + string.Join("; ", parts));
+            }
+            Console.WriteLine(summary);
+        }
+
+        return Cli.Ok;
+    }
+
     private static void SafeDispose(ISensorService? sensors)
     {
         if (sensors == null)
@@ -262,6 +349,8 @@ internal static class StressCommand
         StressKind.GpuAdaptive => "GPU Adaptive (цель ~60 FPS)",
         StressKind.DiskRead => "диск (чтение)",
         StressKind.DiskWrite => "диск (запись)",
+        StressKind.GpuCompute => "GPU Compute (вычислительный шейдер OpenGL 4.3)",
+        StressKind.All => "всё сразу (CPU → RAM → GPU → диск)",
         _ => kind.ToString(),
     };
 
