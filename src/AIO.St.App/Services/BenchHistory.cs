@@ -40,13 +40,7 @@ public static class BenchHistory
 
     public static string DirectoryPath { get; } = ResolveDirectory();
 
-    private static string ResolveDirectory()
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (string.IsNullOrEmpty(home))
-            home = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        return System.IO.Path.Combine(home, "Documents", "AIO-ST", "benchmarks");
-    }
+    private static string ResolveDirectory() => AppPaths.BenchmarksDir;
 
     /// <summary>Saves a run and returns the created file path. Throws on IO errors (caller shows status).</summary>
     public static string Save(IEnumerable<BenchmarkResult> results, DateTimeOffset? when = null)

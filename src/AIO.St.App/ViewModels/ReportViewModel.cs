@@ -8,6 +8,7 @@ using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.Core.Models;
 using AIO.St.Core.Services;
+using AIO.St.Stress;
 
 namespace AIO.St.App.ViewModels;
 
@@ -37,12 +38,15 @@ public partial class ReportViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand))]
     private string _aiReportPath = string.Empty;
 
-    public ReportViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, IReportService report)
+    private readonly ISensorService? _sensors;
+
+    public ReportViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, IReportService report, ISensorService? sensors = null)
     {
         _hardware = hardware;
         _smart = smart;
         _events = events;
         _report = report;
+        _sensors = sensors;
     }
 
     private bool CanBuild() => !IsBuilding;
@@ -60,7 +64,28 @@ public partial class ReportViewModel : ObservableObject
         var ev = new EventSummary();
         try { ev = _events.Collect(7) ?? ev; } catch { }
 
-        var verdict = BuildVerdict(smart, ev);
+        var sensors = new List<SensorItem>();
+        try
+        {
+            if (_sensors is not null)
+            {
+                _sensors.Update();
+                sensors = _sensors.GetAll()?.ToList() ?? sensors;
+            }
+        }
+        catch { }
+
+        var stress = AppState.SnapshotStress();
+        var benchmarks = AppState.SnapshotBenchmarks();
+
+        var details = new List<VerdictLine>();
+        try
+        {
+            var items = new VerdictService().Evaluate(hw, smart, ev, stress, benchmarks, sensors);
+            foreach (var i in items)
+                details.Add(new VerdictLine { Area = i.Area, Status = i.Status.ToString(), Title = i.Title, Detail = i.Detail });
+        }
+        catch { }
 
         return new ReportData
         {
@@ -68,10 +93,26 @@ public partial class ReportViewModel : ObservableObject
             Hardware = hw,
             Smart = smart,
             Events = ev,
-            Stress = AppState.SnapshotStress().Cast<object>().ToList(),
-            Benchmarks = AppState.SnapshotBenchmarks().Cast<object>().ToList(),
-            Verdict = verdict
+            Stress = stress.Cast<object>().ToList(),
+            Benchmarks = benchmarks.Cast<object>().ToList(),
+            Verdict = BuildVerdict(smart, ev),
+            VerdictDetails = details,
+            Sensors = sensors
         };
+    }
+
+    private void FillVerdictLines(ReportData data)
+    {
+        VerdictLines.Clear();
+        if (data.VerdictDetails is { Count: > 0 })
+        {
+            foreach (var v in data.VerdictDetails)
+                VerdictLines.Add(string.IsNullOrWhiteSpace(v.Detail) ? $"{v.Area}: {v.Title}" : $"{v.Area}: {v.Title} — {v.Detail}");
+        }
+        else
+        {
+            foreach (var v in data.Verdict) VerdictLines.Add(v);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanBuild))]
@@ -86,11 +127,10 @@ public partial class ReportViewModel : ObservableObject
             var data = await Task.Run(() => CollectReportData());
 
             var html = _report.BuildHtml(data);
-            var path = Path.Combine(Path.GetTempPath(), "aio-st-report.html");
+            var path = Path.Combine(AppPaths.LogDir, "aio-st-report.html");
             await Task.Run(() => File.WriteAllText(path, html, new UTF8Encoding(false)));
 
-            VerdictLines.Clear();
-            foreach (var v in data.Verdict) VerdictLines.Add(v);
+            FillVerdictLines(data);
 
             ReportPath = path;
             HasReport = true;
@@ -117,16 +157,13 @@ public partial class ReportViewModel : ObservableObject
         {
             var data = await Task.Run(() => CollectReportData());
 
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "AIO-ST");
+            var dir = AppPaths.LogDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
 
             await Task.Run(() => ReportPdfService.SavePdf(data, path));
 
-            VerdictLines.Clear();
-            foreach (var v in data.Verdict) VerdictLines.Add(v);
+            FillVerdictLines(data);
 
             AiReportPath = path;
             Status = string.Format(Loc.Instance["report_saved"], path);
@@ -152,17 +189,14 @@ public partial class ReportViewModel : ObservableObject
         {
             var data = await Task.Run(() => CollectReportData());
 
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "AIO-ST");
+            var dir = AppPaths.LogDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"aio-st-report-{DateTime.Now:yyyyMMdd-HHmm}.md");
 
             var builder = new AiReportBuilder();
             await Task.Run(() => builder.Save(data, path, json: false));
 
-            VerdictLines.Clear();
-            foreach (var v in data.Verdict) VerdictLines.Add(v);
+            FillVerdictLines(data);
 
             AiReportPath = path;
             Status = string.Format(Loc.Instance["report_ai_saved"], path);

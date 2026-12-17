@@ -84,12 +84,21 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>
                     <TextBlock Text="{Binding [stress_chart], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBlock Text="{Binding [stress_sensor_select], Source={x:Static loc:Loc.Instance}}"
-                                   Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox Width="270" ItemsSource="{Binding SeriesOptions}" DisplayMemberPath="Title"
-                                  SelectedItem="{Binding SelectedSeries, Mode=TwoWay}" />
-                    </StackPanel>
+                    <TextBlock Text="{Binding [stress_charts], Source={x:Static loc:Loc.Instance}}"
+                               Style="{StaticResource Muted}" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding SeriesOptions}" Margin="0,0,0,8">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox Content="{Binding Title}" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                          Margin="0,0,16,4" VerticalAlignment="Center" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ctl:SimpleChart x:Name="Chart" Height="260" />
                 </StackPanel>
             </Border>

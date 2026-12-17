@@ -50,6 +50,8 @@ public sealed class AiReportBuilder : IAiReportBuilder
             AppendEvents(sb, data);
             AppendStress(sb, data);
             AppendBenchmarks(sb, data);
+            AppendVerdictDetails(sb, data);
+            AppendSensorsMd(sb, data);
             AppendUnavailable(sb, data);
             AppendFooter(sb);
 
@@ -165,6 +167,38 @@ public sealed class AiReportBuilder : IAiReportBuilder
                 });
             }
 
+            var verdictDetails = new List<object>();
+            if (data.VerdictDetails != null)
+            {
+                foreach (var v in data.VerdictDetails)
+                {
+                    if (v == null) continue;
+                    verdictDetails.Add(new
+                    {
+                        Area = v.Area ?? "",
+                        Status = v.Status ?? "",
+                        Title = v.Title ?? "",
+                        Detail = v.Detail ?? "",
+                    });
+                }
+            }
+
+            var sensors = new List<object>();
+            if (data.Sensors != null)
+            {
+                foreach (var s in data.Sensors)
+                {
+                    if (s == null) continue;
+                    sensors.Add(new
+                    {
+                        Hardware = s.Hardware ?? "",
+                        Name = s.Name ?? "",
+                        Value = s.Value,
+                        Unit = s.Unit ?? "",
+                    });
+                }
+            }
+
             var root = new
             {
                 Generated = data.Generated == default ? DateTime.Now : data.Generated,
@@ -199,6 +233,8 @@ public sealed class AiReportBuilder : IAiReportBuilder
                 },
                 Stress = stress,
                 Benchmarks = benchmarks,
+                VerdictDetails = verdictDetails,
+                Sensors = sensors,
             };
 
             return JsonSerializer.Serialize(root, JsonOpts);
@@ -611,6 +647,38 @@ public sealed class AiReportBuilder : IAiReportBuilder
               .Append(" |\n");
         }
         sb.Append('\n');
+    }
+
+    private static void AppendVerdictDetails(StringBuilder sb, ReportData data)
+    {
+        var list = data.VerdictDetails;
+        if (list is null || list.Count == 0) return;
+        sb.Append("## Вердикт\n\n");
+        sb.Append("| Область | Статус | Что | Детали |\n|---|---|---|---|\n");
+        foreach (var v in list)
+        {
+            if (v is null) continue;
+            sb.Append("| ").Append(Cell(v.Area)).Append(" | ").Append(Cell(v.Status)).Append(" | ")
+              .Append(Cell(v.Title)).Append(" | ").Append(Cell(v.Detail)).Append(" |\n");
+        }
+        sb.Append("\n");
+    }
+
+    private static void AppendSensorsMd(StringBuilder sb, ReportData data)
+    {
+        var list = data.Sensors;
+        if (list is null || list.Count == 0) return;
+        sb.Append("## Датчики\n\n");
+        sb.Append("| Устройство | Датчик | Значение | Ед. |\n|---|---|---|---|\n");
+        int n = 0;
+        foreach (var s in list)
+        {
+            if (s is null) continue;
+            sb.Append("| ").Append(Cell(s.Hardware)).Append(" | ").Append(Cell(s.Name)).Append(" | ")
+              .Append(s.Value.ToString("0.##", Inv)).Append(" | ").Append(Cell(s.Unit)).Append(" |\n");
+            if (++n >= 150) break;
+        }
+        sb.Append("\n");
     }
 
     private static void AppendUnavailable(StringBuilder sb, ReportData data)

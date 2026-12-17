@@ -67,42 +67,35 @@ public partial class StressView : UserControl
         if (_vm is null || Chart is null) return;
         try
         {
-            var key = _vm.SelectedSeries?.Key ?? "both";
-            var series = new List<ChartSeries>();
-
-            switch (key)
+            var map = new Dictionary<string, (string TitleKey, Color Color, IReadOnlyList<double> Values, string Unit)>
             {
-                case "cpu_temp":
-                    series.Add(Series("stress_temp_series", Color.FromRgb(0xF8, 0x51, 0x49), _vm.TempCpuPoints));
-                    break;
-                case "cpu_load":
-                    series.Add(Series("stress_load_series", Color.FromRgb(0x4F, 0x8C, 0xFF), _vm.LoadCpuPoints));
-                    break;
-                case "gpu_temp":
-                    series.Add(Series("stress_gpu_temp_series", Color.FromRgb(0xD2, 0x99, 0x22), _vm.TempGpuPoints));
-                    break;
-                case "gpu_load":
-                    series.Add(Series("stress_gpu_load_series", Color.FromRgb(0x3F, 0xB9, 0x50), _vm.LoadGpuPoints));
-                    break;
-                case "cpu_clock":
-                    series.Add(Series("stress_clock_series", Color.FromRgb(0xA3, 0x71, 0xF7), _vm.ClockCpuPoints));
-                    break;
-                default:
-                    series.Add(Series("stress_temp_series", Color.FromRgb(0xF8, 0x51, 0x49), _vm.TempCpuPoints));
-                    series.Add(Series("stress_load_series", Color.FromRgb(0x4F, 0x8C, 0xFF), _vm.LoadCpuPoints));
-                    break;
+                ["cpu_temp"] = ("stress_series_cpu_temp", Color.FromRgb(0xF8, 0x51, 0x49), _vm.TempCpuPoints, "°C"),
+                ["cpu_load"] = ("stress_series_cpu_load", Color.FromRgb(0x4F, 0x8C, 0xFF), _vm.LoadCpuPoints, "%"),
+                ["cpu_clock"] = ("stress_series_cpu_clock", Color.FromRgb(0xA3, 0x71, 0xF7), _vm.ClockCpuPoints, "MHz"),
+                ["gpu_temp"] = ("stress_series_gpu_temp", Color.FromRgb(0xF0, 0x88, 0x3E), _vm.TempGpuPoints, "°C"),
+                ["gpu_load"] = ("stress_series_gpu_load", Color.FromRgb(0x3F, 0xB9, 0x50), _vm.LoadGpuPoints, "%"),
+                ["gpu_clock"] = ("stress_series_gpu_clock", Color.FromRgb(0x39, 0xC5, 0xCF), _vm.ClockGpuPoints, "MHz"),
+                ["ram"] = ("stress_series_ram", Color.FromRgb(0xD2, 0x99, 0x22), _vm.RamPoints, "%"),
+                ["net"] = ("stress_series_net", Color.FromRgb(0xF7, 0x78, 0xBA), _vm.NetPoints, "%"),
+            };
+
+            var series = new List<ChartSeries>();
+            foreach (var opt in _vm.SeriesOptions)
+            {
+                if (!opt.IsChecked) continue;
+                if (!map.TryGetValue(opt.Key, out var def)) continue;
+                series.Add(new ChartSeries
+                {
+                    Name = Loc.Instance[def.TitleKey],
+                    Color = def.Color,
+                    Values = def.Values.ToList(),
+                    Unit = def.Unit
+                });
             }
 
-            Chart.EmptyText = Loc.Instance["stress_idle"];
+            Chart.EmptyText = series.Count == 0 ? Loc.Instance["stress_charts_hint"] : Loc.Instance["stress_idle"];
             Chart.SetSeries(series);
         }
         catch { /* ignore rendering errors */ }
     }
-
-    private static ChartSeries Series(string titleKey, Color color, IReadOnlyList<double> values) => new()
-    {
-        Name = Loc.Instance[titleKey],
-        Color = color,
-        Values = values.ToList()
-    };
 }

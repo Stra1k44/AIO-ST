@@ -269,7 +269,7 @@ public partial class MonitoringViewModel : ObservableObject
                 history = new[] { snap };
             }
 
-            var dir = StressLog.DirPath;
+            var dir = AppPaths.LogDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, $"sensors-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
 

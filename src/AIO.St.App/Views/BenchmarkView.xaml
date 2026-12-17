@@ -8,7 +8,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="{Binding [bench_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H1}" Margin="0,0,0,8" />
@@ -38,7 +38,7 @@
                         <TextBlock Text="{Binding [bench_latency_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" />
                     </StackPanel>
                 </Grid>
-                <DataGrid x:Name="ResultsGrid" Grid.Row="1" ItemsSource="{Binding Results}" RowHeight="20" MinHeight="80" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <DataGrid x:Name="ResultsGrid" Grid.Row="1" ItemsSource="{Binding Results}" RowHeight="24" MinHeight="80" FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{Binding Name}" Header="{Binding [bench_name], Source={x:Static loc:Loc.Instance}}" Width="1.6*" />
                         <DataGridTextColumn Binding="{Binding Score, StringFormat='{}{0:N1}'}" Header="{Binding [bench_score], Source={x:Static loc:Loc.Instance}}" Width="1*" />
@@ -65,7 +65,7 @@
                                HorizontalAlignment="Right" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" Margin="16,0,0,0" />
                 </Grid>
-                <DataGrid x:Name="HistoryGrid" Grid.Row="1" ItemsSource="{Binding HistoryRows}" RowHeight="20" MinHeight="80" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <DataGrid x:Name="HistoryGrid" Grid.Row="1" ItemsSource="{Binding HistoryRows}" RowHeight="24" MinHeight="80" FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{Binding Name}" Header="{Binding [bench_name], Source={x:Static loc:Loc.Instance}}" Width="1.6*" />
                         <DataGridTextColumn Binding="{Binding PrevScoreText}" Header="{Binding [bench_prev], Source={x:Static loc:Loc.Instance}}" Width="1*" />

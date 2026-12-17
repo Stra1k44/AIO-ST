@@ -20,4 +20,15 @@ public sealed class ReportData
     public List<object> Stress = new();
     public List<object> Benchmarks = new();
     public List<string> Verdict = new();   // "Disk: OK - wear 0%, 29 h", ...
+    public List<VerdictLine> VerdictDetails = new();   // full health verdict (VerdictService): area/status/title/detail
+    public List<SensorItem> Sensors = new();           // live sensor snapshot
+}
+
+/// <summary>One line of the full health verdict (mirrors VerdictService.Evaluate items without a Core→Stress reference).</summary>
+public sealed class VerdictLine
+{
+    public string Area { get; set; } = "";
+    public string Status { get; set; } = "";   // ok | warning | critical | unknown
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
 }

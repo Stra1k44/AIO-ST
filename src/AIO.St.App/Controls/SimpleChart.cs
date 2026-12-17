@@ -16,6 +16,9 @@ public sealed class ChartSeries
 
     /// <summary>Optional unit hint (e.g. "%", "°C", "V", "MHz", "RPM", "W").</summary>
     public string Unit { get; set; } = string.Empty;
+
+    /// <summary>Per-series upper bound used when series of different kinds are combined (0 = not set).</summary>
+    public double Scale { get; set; }
 }
 
 /// <summary>
@@ -176,8 +179,49 @@ public sealed class SimpleChart : FrameworkElement
         var typeface = new Typeface("Segoe UI");
 
         bool hasData = _series.Any(s => s.Values.Count > 1);
-        double maxVal = ComputeUpperBound(_series);
+        bool mixed = MixedScales(_series);
+        double maxVal;
+        if (mixed)
+        {
+            foreach (var s in _series) s.Scale = SeriesScale(s);
+            maxVal = 1.0;
+        }
+        else
+        {
+            maxVal = ComputeUpperBound(_series);
+        }
         VerticalMax = maxVal;
+
+        // legend (top, wraps to a second row if needed); "Name value unit"
+        var legend = new List<(FormattedText Text, double X, double Y, Color Color)>();
+        {
+            double lx = plot.Left;
+            double rowStart = plot.Left, rowRight = w - 6;
+            int row = 0;
+            foreach (var s in _series)
+            {
+                string label = string.IsNullOrEmpty(s.Name) ? "—" : s.Name;
+                if (s.Values.Count > 0)
+                {
+                    double last = s.Values[s.Values.Count - 1];
+                    if (!double.IsNaN(last) && !double.IsInfinity(last))
+                        label += " " + last.ToString("0.#", CultureInfo.CurrentCulture) + (s.Unit ?? string.Empty);
+                }
+                var ft = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, 11, textBrush, ppd);
+                if (lx > rowStart && lx + 13 + ft.Width + 16 > rowRight)
+                {
+                    row++;
+                    lx = rowStart;
+                }
+                legend.Add((ft, lx, 13 + row * 15, s.Color));
+                lx += 13 + ft.Width + 16;
+            }
+            if (row > 0)
+            {
+                double shift = row * 15;
+                plot = new Rect(plot.Left, plot.Top + shift, plot.Width, Math.Max(1, plot.Height - shift));
+            }
+        }
 
         // horizontal grid + y labels
         var gridPen = new Pen(gridBrush, 1);
@@ -187,9 +231,11 @@ public sealed class SimpleChart : FrameworkElement
             double y = plot.Top + plot.Height * i / 4.0;
             dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
             double val = maxVal * (4 - i) / 4.0;
+            string txt = mixed
+                ? (val * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%"
+                : val.ToString(labelFormat, CultureInfo.InvariantCulture);
             var ft = new FormattedText(
-                val.ToString(labelFormat, CultureInfo.InvariantCulture),
-                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, textBrush, ppd);
+                txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, textBrush, ppd);
             dc.DrawText(ft, new Point(plot.Left - ft.Width - 6, y - ft.Height / 2));
         }
 
@@ -197,18 +243,12 @@ public sealed class SimpleChart : FrameworkElement
         dc.DrawLine(gridPen, new Point(plot.Left, plot.Top), new Point(plot.Left, plot.Bottom));
         dc.DrawLine(gridPen, new Point(plot.Left, plot.Bottom), new Point(plot.Right, plot.Bottom));
 
-        // legend (top-left inside card)
-        double lx = plot.Left;
-        double ly = 13;
-        foreach (var s in _series)
+        // legend dots + text
+        foreach (var (text, x0, y0, color) in legend)
         {
-            var dot = new SolidColorBrush(s.Color);
-            dc.DrawEllipse(dot, null, new Point(lx + 4, ly), 4, 4);
-            var name = new FormattedText(
-                string.IsNullOrEmpty(s.Name) ? "—" : s.Name,
-                CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, 11, textBrush, ppd);
-            dc.DrawText(name, new Point(lx + 13, ly - name.Height / 2));
-            lx += 13 + name.Width + 16;
+            var dot = new SolidColorBrush(color);
+            dc.DrawEllipse(dot, null, new Point(x0 + 4, y0), 4, 4);
+            dc.DrawText(text, new Point(x0 + 13, y0 - text.Height / 2));
         }
 
         if (!hasData)
@@ -228,7 +268,7 @@ public sealed class SimpleChart : FrameworkElement
 
             int maxPoints = Math.Max(2, (int)plot.Width); // down-sample for very long series
             int stride = Math.Max(1, vals.Count / maxPoints);
-            int count = (vals.Count + stride - 1) / stride;
+            double denom = mixed ? (s.Scale > 0 ? s.Scale : 1.0) : maxVal;
 
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
@@ -239,7 +279,7 @@ public sealed class SimpleChart : FrameworkElement
                     double v = vals[i];
                     if (double.IsNaN(v) || double.IsInfinity(v)) v = 0;
                     double x = plot.Left + plot.Width * (i / (double)Math.Max(1, vals.Count - 1));
-                    double y = plot.Bottom - plot.Height * Math.Clamp(v / maxVal, 0, 1);
+                    double y = plot.Bottom - plot.Height * Math.Clamp(v / denom, 0, 1);
                     var p = new Point(x, y);
                     if (!started)
                     {
@@ -261,5 +301,34 @@ public sealed class SimpleChart : FrameworkElement
             };
             dc.DrawGeometry(null, pen, geo);
         }
+    }
+
+    private static bool MixedScales(IReadOnlyList<ChartSeries> series)
+    {
+        if (series.Count < 2) return false;
+        ScaleKind? first = null;
+        foreach (var s in series)
+        {
+            if (s is null) continue;
+            var k = ResolveScale(s);
+            if (first is null) { first = k; continue; }
+            if (first != k) return true;
+        }
+        return false;
+    }
+
+    private static double SeriesScale(ChartSeries s)
+    {
+        double max = SeriesMax(s);
+        double bound = ResolveScale(s) switch
+        {
+            ScaleKind.Load => 100.0,
+            ScaleKind.Temperature => Math.Max(100.0, Math.Ceiling(max + 10.0)),
+            ScaleKind.Voltage => NiceCeiling(max * 1.5),
+            ScaleKind.Clock or ScaleKind.Fan or ScaleKind.Power => NiceCeiling(max * 1.25),
+            _ => Math.Max(100.0, NiceCeiling(max * 1.25))
+        };
+        if (bound <= 0 || double.IsNaN(bound) || double.IsInfinity(bound)) bound = 100.0;
+        return bound;
     }
 }

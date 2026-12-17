@@ -44,6 +44,9 @@ td{padding:8px 10px;border-bottom:1px solid #232830;vertical-align:top}
 tr:last-child td{border-bottom:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.kv td:first-child{color:var(--muted);width:210px;white-space:nowrap}
+table.grid{width:100%;border-collapse:collapse;font-size:13px}
+table.grid th{text-align:left;color:var(--muted);font-weight:600;padding:4px 8px;border-bottom:1px solid var(--border)}
+table.grid td{padding:5px 8px;border-bottom:1px solid #2a303b;vertical-align:top}
 .mono{font-family:Consolas,'Cascadia Mono',monospace;font-size:12px}
 .muted{color:var(--muted)}
 .chip{display:inline-block;background:var(--card2);border:1px solid var(--border);border-radius:999px;padding:3px 10px;margin:0 6px 6px 0;font-size:12px}
@@ -91,6 +94,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
             AppendDrivers(sb, data);
             AppendSmart(sb, data);
             AppendEvents(sb, data);
+            AppendSensors(sb, data);
             AppendStress(sb, data);
             AppendBenchmarks(sb, data);
             AppendVerdict(sb, data);
@@ -169,6 +173,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         sb.Append("<a href=\"#events\">Events</a>");
         sb.Append("<a href=\"#stress\">Stress</a>");
         sb.Append("<a href=\"#benchmarks\">Benchmarks</a>");
+        sb.Append("<a href=\"#sensors\">Датчики</a>");
         sb.Append("<a href=\"#verdict\">Verdict</a>");
         sb.Append("</nav>\n");
     }
@@ -575,14 +580,55 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         sb.Append("</tbody>\n</table>\n</section>\n");
     }
 
+    private static void AppendSensors(StringBuilder sb, ReportData data)
+    {
+        sb.Append("<section class=\"card\" id=\"sensors\">\n<h2>Датчики</h2>\n");
+        var list = data.Sensors;
+        if (list == null || list.Count == 0)
+        {
+            sb.Append("<p class=\"muted\">Нет данных датчиков.</p>\n</section>\n");
+            return;
+        }
+        sb.Append("<table class=\"grid\"><thead><tr><th>Устройство</th><th>Датчик</th><th>Значение</th><th>Ед.</th></tr></thead><tbody>\n");
+        foreach (var s in list)
+        {
+            if (s is null) continue;
+            sb.Append("<tr><td>").Append(E(s.Hardware)).Append("</td><td>").Append(E(s.Name)).Append("</td><td>")
+              .Append(E(FormatNumber(s.Value))).Append("</td><td>").Append(E(s.Unit)).Append("</td></tr>\n");
+        }
+        sb.Append("</tbody></table>\n</section>\n");
+    }
+
     private static void AppendVerdict(StringBuilder sb, ReportData data)
     {
         sb.Append("<section class=\"card\" id=\"verdict\">\n<h2>Verdict</h2>\n");
 
+        var details = data.VerdictDetails;
+        bool hasDetails = details != null && details.Count > 0;
+        if (hasDetails)
+        {
+            sb.Append("<table class=\"grid\"><thead><tr><th>Область</th><th>Статус</th><th>Детали</th></tr></thead><tbody>\n");
+            foreach (var v in details!)
+            {
+                if (v is null) continue;
+                string cls = (v.Status ?? "").ToLowerInvariant() switch
+                {
+                    "ok" => "b-ok",
+                    "warning" => "b-warn",
+                    "critical" => "b-err",
+                    _ => "b-mut"
+                };
+                sb.Append("<tr><td>").Append(E(v.Area)).Append("</td><td><span class=\"badge ").Append(cls).Append("\">")
+                  .Append(E(v.Title)).Append("</span></td><td>").Append(E(v.Detail)).Append("</td></tr>\n");
+            }
+            sb.Append("</tbody></table>\n");
+        }
+
         var verdict = data.Verdict;
         if (verdict == null || verdict.Count == 0)
         {
-            sb.Append("<p class=\"muted\">No verdict data.</p>\n");
+            if (!hasDetails)
+                sb.Append("<p class=\"muted\">No verdict data.</p>\n");
         }
         else
         {

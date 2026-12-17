@@ -13,23 +13,7 @@ public static class StressLog
     private static readonly object Sync = new();
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
-    public static string DirPath
-    {
-        get
-        {
-            try
-            {
-                var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                if (string.IsNullOrWhiteSpace(docs))
-                    docs = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                return Path.Combine(docs, "AIO-ST", "logs");
-            }
-            catch
-            {
-                return Path.Combine(Environment.CurrentDirectory, "logs");
-            }
-        }
-    }
+    public static string DirPath => AppPaths.LogDir;
 
     public static string FilePath => Path.Combine(DirPath, "stress.log");
 

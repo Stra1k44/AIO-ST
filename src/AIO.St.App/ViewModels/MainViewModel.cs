@@ -55,7 +55,7 @@ public partial class MainViewModel : ObservableObject
                 "Stress" => new StressViewModel(_runner, _sensors),
                 "Benchmark" => new BenchmarkViewModel(),
                 "Monitoring" => new MonitoringViewModel(_sensors),
-                "Report" => new ReportViewModel(_hardware, _smart, _events, _report),
+                "Report" => new ReportViewModel(_hardware, _smart, _events, _report, _sensors),
                 "Settings" => new SettingsViewModel(_localizer),
                 _ => _views["Dashboard"]
             };
@@ -63,5 +63,11 @@ public partial class MainViewModel : ObservableObject
         }
 
         CurrentContent = vm;
+
+        // Dashboard reads AppState (stress / benchmark results) — refresh it on every visit.
+        if (vm is DashboardViewModel dash)
+        {
+            try { dash.RefreshCommand.Execute(null); } catch { }
+        }
     }
 }

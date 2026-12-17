@@ -186,6 +186,7 @@ internal static class ReportCommand
 
         // 5. Вердикт.
         data.Verdict = BuildVerdict(data);
+        FillVerdictDetails(data);
 
         // 6. Сохранение отчёта в выбранном формате.
         var fullPath = SafeFullPath(outPath!);
@@ -233,6 +234,46 @@ internal static class ReportCommand
 
         Console.WriteLine("Отчёт сохранён: " + fullPath + sizeText);
         return Cli.Ok;
+    }
+
+    private static void FillVerdictDetails(ReportData data)
+    {
+        try
+        {
+            var stress = data.Stress.OfType<StressResult>().ToList();
+            var bench = data.Benchmarks.OfType<BenchmarkResult>().ToList();
+
+            ISensorService? sensors = null;
+            try
+            {
+                sensors = new SensorService();
+                sensors.Update();
+                data.Sensors = sensors.GetAll()?.ToList() ?? new List<SensorItem>();
+            }
+            catch { /* no rights — verdict will say "Нет данных" for sensors */ }
+
+            try
+            {
+                var items = new VerdictService().Evaluate(
+                    data.Hardware ?? new HardwareInfo(),
+                    data.Smart ?? new List<SmartInfo>(),
+                    data.Events ?? new EventSummary(),
+                    stress,
+                    bench,
+                    data.Sensors);
+                data.VerdictDetails = items.Select(i => new VerdictLine
+                {
+                    Area = i.Area,
+                    Status = i.Status.ToString(),
+                    Title = i.Title,
+                    Detail = i.Detail
+                }).ToList();
+            }
+            catch { }
+
+            try { sensors?.Dispose(); } catch { }
+        }
+        catch { }
     }
 
     private static void RunStress(ReportData data, StressKind kind, double seconds)

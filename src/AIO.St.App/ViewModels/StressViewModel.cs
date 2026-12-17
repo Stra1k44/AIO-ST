@@ -74,7 +74,8 @@ public partial class ChartSeriesOption : ObservableObject
 {
     public string Key { get; }
     [ObservableProperty] private string _title;
-    public ChartSeriesOption(string key, string title) { Key = key; _title = title; }
+    [ObservableProperty] private bool _isChecked;
+    public ChartSeriesOption(string key, string title, bool isChecked = false) { Key = key; _title = title; _isChecked = isChecked; }
     public override string ToString() => Title;
 }
 
@@ -94,6 +95,9 @@ public partial class StressViewModel : ObservableObject
     private readonly List<double> _loadCpu = new();
     private readonly List<double> _loadGpu = new();
     private readonly List<double> _clockCpu = new();
+    private readonly List<double> _clockGpu = new();
+    private readonly List<double> _ram = new();
+    private readonly List<double> _net = new();
 
     public ObservableCollection<KindOption> Kinds { get; } = new();
     public ObservableCollection<DurationOption> Durations { get; } = new();
@@ -104,7 +108,6 @@ public partial class StressViewModel : ObservableObject
     [ObservableProperty] private KindOption? _selectedKind;
     [ObservableProperty] private DurationOption? _selectedDuration;
     [ObservableProperty] private ProfileOption? _selectedProfile;
-    [ObservableProperty] private ChartSeriesOption? _selectedSeries;
     [ObservableProperty] private string _maxTempText = "90";
     [ObservableProperty] private string _maxGpuTempText = "0";
     [ObservableProperty] private bool _stopOnFirstError;
@@ -161,6 +164,9 @@ public partial class StressViewModel : ObservableObject
     public IReadOnlyList<double> LoadCpuPoints => _loadCpu;
     public IReadOnlyList<double> LoadGpuPoints => _loadGpu;
     public IReadOnlyList<double> ClockCpuPoints => _clockCpu;
+    public IReadOnlyList<double> ClockGpuPoints => _clockGpu;
+    public IReadOnlyList<double> RamPoints => _ram;
+    public IReadOnlyList<double> NetPoints => _net;
 
     public StressViewModel(StressTestRunner runner, ISensorService? sensors)
     {
@@ -267,6 +273,9 @@ public partial class StressViewModel : ObservableObject
         if (r.GpuTemp.HasValue) AddPoint(_tempGpu, r.GpuTemp.Value);
         if (r.GpuLoad.HasValue) AddPoint(_loadGpu, r.GpuLoad.Value);
         if (r.CpuClock.HasValue) AddPoint(_clockCpu, r.CpuClock.Value);
+        if (r.GpuClock.HasValue) AddPoint(_clockGpu, r.GpuClock.Value);
+        if (r.RamPct.HasValue) AddPoint(_ram, r.RamPct.Value);
+        if (r.NetPct.HasValue) AddPoint(_net, r.NetPct.Value);
 
         ChartUpdated?.Invoke();
     }
@@ -284,7 +293,6 @@ public partial class StressViewModel : ObservableObject
         var prevKind = SelectedKind?.Kind ?? StressKind.Cpu;
         var prevCustom = SelectedDuration?.IsCustom == true;
         var prevDuration = SelectedDuration?.Minutes ?? 15;
-        var prevSeries = SelectedSeries?.Key ?? "both";
         var prevProfileNameText = ProfileName;
         var prevProfileTitle = SelectedProfile?.Title;
 
@@ -316,14 +324,7 @@ public partial class StressViewModel : ObservableObject
             ProfileName = SelectedProfile.Title;
         }
 
-        SeriesOptions.Clear();
-        SeriesOptions.Add(new ChartSeriesOption("both", Loc.Instance["stress_series_both"]));
-        SeriesOptions.Add(new ChartSeriesOption("cpu_temp", Loc.Instance["stress_series_cpu_temp"]));
-        SeriesOptions.Add(new ChartSeriesOption("cpu_load", Loc.Instance["stress_series_cpu_load"]));
-        SeriesOptions.Add(new ChartSeriesOption("gpu_temp", Loc.Instance["stress_series_gpu_temp"]));
-        SeriesOptions.Add(new ChartSeriesOption("gpu_load", Loc.Instance["stress_series_gpu_load"]));
-        SeriesOptions.Add(new ChartSeriesOption("cpu_clock", Loc.Instance["stress_series_cpu_clock"]));
-        SelectedSeries = SeriesOptions.FirstOrDefault(x => x.Key == prevSeries) ?? SeriesOptions.FirstOrDefault();
+        BuildSeriesOptions();
 
         if (_lastResult is not null) ApplySummary(_lastResult);
     }
@@ -333,9 +334,57 @@ public partial class StressViewModel : ObservableObject
         IsCustomDuration = value?.IsCustom == true;
     }
 
-    partial void OnSelectedSeriesChanged(ChartSeriesOption? value)
+    private static readonly (string Key, string TitleKey)[] SeriesDefs =
     {
-        ChartUpdated?.Invoke();
+        ("cpu_temp", "stress_series_cpu_temp"),
+        ("cpu_load", "stress_series_cpu_load"),
+        ("cpu_clock", "stress_series_cpu_clock"),
+        ("gpu_temp", "stress_series_gpu_temp"),
+        ("gpu_load", "stress_series_gpu_load"),
+        ("gpu_clock", "stress_series_gpu_clock"),
+        ("ram", "stress_series_ram"),
+        ("net", "stress_series_net"),
+    };
+
+    private static string[] DefaultSeriesFor(StressKind k) => k switch
+    {
+        StressKind.Memory => new[] { "ram" },
+        StressKind.Gpu or StressKind.Vram => new[] { "gpu_temp", "gpu_load" },
+        StressKind.Disk => new[] { "cpu_load" },
+        StressKind.Network => new[] { "net" },
+        StressKind.Power => new[] { "cpu_load", "gpu_load" },
+        _ => new[] { "cpu_temp", "cpu_load" },
+    };
+
+    partial void OnSelectedKindChanged(KindOption? value)
+    {
+        if (SeriesOptions.Count == 0 || value is null) return;
+        var def = DefaultSeriesFor(value.Kind);
+        foreach (var o in SeriesOptions)
+        {
+            bool want = def.Contains(o.Key);
+            if (o.IsChecked != want) o.IsChecked = want;
+        }
+    }
+
+    private void OnSeriesOptionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ChartSeriesOption.IsChecked)) ChartUpdated?.Invoke();
+    }
+
+    private void BuildSeriesOptions()
+    {
+        var prev = SeriesOptions.Where(x => x.IsChecked).Select(x => x.Key).ToHashSet();
+        bool had = SeriesOptions.Count > 0;
+        var def = SelectedKind is null ? new[] { "cpu_temp", "cpu_load" } : DefaultSeriesFor(SelectedKind.Kind);
+        SeriesOptions.Clear();
+        foreach (var (key, titleKey) in SeriesDefs)
+        {
+            bool on = had ? prev.Contains(key) : def.Contains(key);
+            var opt = new ChartSeriesOption(key, Loc.Instance[titleKey], on);
+            opt.PropertyChanged += OnSeriesOptionPropertyChanged;
+            SeriesOptions.Add(opt);
+        }
     }
 
     // ------------------------------------------------------------------ profiles
@@ -349,23 +398,7 @@ public partial class StressViewModel : ObservableObject
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private static string ProfilesDir
-    {
-        get
-        {
-            try
-            {
-                var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                if (string.IsNullOrWhiteSpace(docs))
-                    docs = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                return Path.Combine(docs, "AIO-ST", "profiles");
-            }
-            catch
-            {
-                return Path.Combine(Environment.CurrentDirectory, "profiles");
-            }
-        }
-    }
+    private static string ProfilesDir => AppPaths.ProfilesDir;
 
     private static string SafeFileName(string? name)
     {
@@ -872,6 +905,17 @@ public partial class StressViewModel : ObservableObject
         AddPoint(_loadCpu, s.CpuLoadPct);
         AddPoint(_loadGpu, s.GpuLoadPct);
         AddPoint(_clockCpu, s.CpuClockMhz);
+        AddPoint(_ram, s.RamUsedPct);
+        try
+        {
+            if (_sensors is not null)
+            {
+                var live = SensorReading.From(_sensors.GetAll());
+                if (live.GpuClock.HasValue) AddPoint(_clockGpu, live.GpuClock.Value);
+                if (live.NetPct.HasValue) AddPoint(_net, live.NetPct.Value);
+            }
+        }
+        catch { }
 
         var totalSec = _runTotalSeconds;
         if (totalSec <= 0 && SelectedDuration is { IsCustom: false }) totalSec = SelectedDuration.TotalSeconds;
@@ -899,7 +943,7 @@ public partial class StressViewModel : ObservableObject
     {
         public double? CpuTemp, CpuLoad, CpuClock, CpuPower;
         public double? GpuTemp, GpuLoad, GpuPower, GpuClock;
-        public double? FanCpu, FanGpu, RamPct;
+        public double? FanCpu, FanGpu, RamPct, NetPct;
         public double? Volt12, Volt5, Volt33, Vcore;
 
         public static SensorReading From(IReadOnlyList<SensorItem>? items)
@@ -912,6 +956,7 @@ public partial class StressViewModel : ObservableObject
             double? cpuClockPref = null, cpuClockFallback = null, gpuClock = null;
             double? cpuPowerPref = null, cpuPowerFallback = null, gpuPower = null;
             double? fanCpu = null, fanGpu = null;
+            double? netLoad = null;
             double? v12 = null, v5 = null, v33 = null, vcore = null;
 
             foreach (var s in items)
@@ -944,6 +989,10 @@ public partial class StressViewModel : ObservableObject
                         if (isGpu)
                         {
                             gpuLoad = Max(gpuLoad, val);
+                        }
+                        else if (name.Contains("Network Utilization", StringComparison.OrdinalIgnoreCase))
+                        {
+                            netLoad = Max(netLoad, val);
                         }
                         else if (isCpu && !isMem)
                         {
@@ -1005,6 +1054,7 @@ public partial class StressViewModel : ObservableObject
             r.FanCpu = fanCpu;
             r.FanGpu = fanGpu;
             r.RamPct = ramLoad;
+            r.NetPct = netLoad;
             r.Volt12 = v12;
             r.Volt5 = v5;
             r.Volt33 = v33;

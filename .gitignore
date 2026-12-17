@@ -9,3 +9,6 @@ publish_cli/
 /AIO-ST.exe
 /aio-st.exe
 /AIO-ST.sys
+/AIO-ST-v*.exe
+
+/log/
