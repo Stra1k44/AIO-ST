@@ -98,21 +98,32 @@ internal static class Program
   smart                                   таблица SMART накопителей
   events [--days N]                       ошибки/предупреждения журналов (по умолчанию 7 дней)
   stress --kind <вид> [параметры]         стресс-тест
-        виды: cpu | cpurem | memory | gpu | gpucompute | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive | all
+        виды: cpu | cpurem | memory | gpu | gpucompute | gpud3d11 | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | diskrandom | diskmix | gpuvariable | gpuadaptive | all
+        --kind diskrandom  случайные 4K-блоки на SSD (запись + чтение + сверка, до 4 потоков, ~1 ГБ в %TEMP%),
+                           метрика — IOPS
+        --kind diskmix     случайные 4K-блоки, 50/50 чтение/запись, метрика — IOPS
         --kind gpucompute  нагрузка на вычислительные блоки GPU (OpenGL 4.3 compute shader);
                            если compute-контекст недоступен — fallback на OpenGL-шейдер
+        --kind gpud3d11   нагрузка на вычислительные блоки GPU (Direct3D 11 compute shader);
+                           если D3D11 недоступен — fallback на OpenGL compute/шейдер
         --kind all         «всё сразу»: последовательно CPU → RAM → GPU → диск,
                            каждому виду max(4 с, --seconds/4), затем общая сводка
         --seconds N        длительность, сек (по умолчанию 60)
         --threads N        число потоков (0 = по числу логических ядер)
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)
         --instr <набор>    auto | sse2 | avx | avx2 | fma (по умолчанию auto)
+        --mode <режим>     normal | extreme (по умолчанию normal); extreme — усиленная нагрузка:
+                           CPU: чанк ×2 и приоритет потоков Highest; GPU: ×2 работы за dispatch/кадр;
+                           диск: несколько IO-потоков (2 потока × 16 МБ, random 4K — до 8 потоков)
+        --load <тип>       steady | variable (по умолчанию steady); variable — цикличная нагрузка
+                           как Variable в OCCT: цикл 4 с = 3 с 100% → 1 с спад/пауза ~15%
         --json             результат в JSON
   report --out <path> [--stress cpu:60] [--format md|html|json|pdf] [--ai]
+  report --compare A.json B.json [--out compare.html]
                                           собрать отчёт (Hardware, SMART, Events, Stress);
                                           формат: --format или по расширению (.md/.json/.html/.pdf);
                                           --ai — алиас --format md (отчёт для ИИ)
-  bench [--what cpu|mem|disk|gpu|aes|sha|latency|rand|all]
+  bench [--what cpu|mem|disk|gpu|aes|sha|latency|rand|zlib|julia|fractal|sinjulia|gpgpu|all]
                                           бенчмарки (по умолчанию все):
                                           cpu, mem, disk, gpu, aes, sha, latency, rand
   help                                    эта справка

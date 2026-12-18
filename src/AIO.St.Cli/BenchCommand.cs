@@ -41,9 +41,10 @@ internal static class BenchCommand
         }
 
         if (what != "all" && what != "cpu" && what != "mem" && what != "disk" && what != "gpu"
-            && what != "aes" && what != "sha" && what != "latency" && what != "rand")
+            && what != "aes" && what != "sha" && what != "latency" && what != "rand"
+            && what != "zlib" && what != "julia" && what != "fractal" && what != "sinjulia" && what != "gpgpu")
         {
-            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk | gpu | aes | sha | latency | rand | all)" + Environment.NewLine + "Подсказка: aio-st help");
+            return Cli.Fail(Cli.ArgError, $"неизвестный параметр --what '{what}' (допустимо: cpu | mem | disk | gpu | aes | sha | latency | rand | zlib | julia | fractal | sinjulia | gpgpu | all)" + Environment.NewLine + "Подсказка: aio-st help");
         }
 
         var runner = new BenchmarkRunner();
@@ -75,6 +76,21 @@ internal static class BenchCommand
                 break;
             case "rand":
                 results.Add(Safe(() => runner.RunDiskRandom()));
+                break;
+            case "zlib":
+                results.Add(Safe(runner.RunZlib));
+                break;
+            case "julia":
+                results.Add(Safe(runner.RunJulia));
+                break;
+            case "fractal":
+                results.Add(Safe(runner.RunFractal));
+                break;
+            case "sinjulia":
+                results.Add(Safe(runner.RunSinJulia));
+                break;
+            case "gpgpu":
+                results.Add(Safe(runner.RunGpgpu));
                 break;
             default:
                 try

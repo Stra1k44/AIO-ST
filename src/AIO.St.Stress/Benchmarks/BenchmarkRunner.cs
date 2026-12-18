@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Security.Cryptography;
+using AIO.St.Stress.Benchmarks;
 using AIO.St.Stress.Engines;
 using AIO.St.Stress.Models;
 
@@ -410,6 +411,16 @@ public sealed class BenchmarkRunner
         }
     }
 
+    public BenchmarkResult RunZlib() => new ZLibBenchmark().Run();
+
+    public BenchmarkResult RunJulia() => new FpuBenchmarks().RunJulia();
+
+    public BenchmarkResult RunFractal() => new FpuBenchmarks().RunFractal();
+
+    public BenchmarkResult RunSinJulia() => new FpuBenchmarks().RunSinJulia();
+
+    public BenchmarkResult RunGpgpu() => new GpgpuBenchmark().Run();
+
     public List<BenchmarkResult> RunAll()
     {
         var list = new List<BenchmarkResult>();
@@ -419,9 +430,14 @@ public sealed class BenchmarkRunner
         try { list.Add(RunMemoryLatency()); } catch { }
         try { list.Add(RunAes()); } catch { }
         try { list.Add(RunSha()); } catch { }
+        try { list.Add(RunZlib()); } catch { }
+        try { list.Add(RunJulia()); } catch { }
+        try { list.Add(RunFractal()); } catch { }
+        try { list.Add(RunSinJulia()); } catch { }
         try { list.Add(RunDisk()); } catch { }
         try { list.Add(RunDiskRandom()); } catch { }
         try { list.Add(RunGpu()); } catch { }
+        try { list.Add(RunGpgpu()); } catch { }
         return list;
     }
 }

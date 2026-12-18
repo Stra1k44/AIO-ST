@@ -31,6 +31,10 @@ public sealed class MemoryStressEngine : IStressEngine
                     "RAM: memory allocation failed");
             }
 
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            int memOps = extreme ? 2048 : 1024; // Extreme: больший батч случайных операций за раз
+
             uint rng = 0x9E3779B9u;
             double lastThermal = -10, temp = 0, lastSample = 0;
             long lastBytes = 0;
@@ -53,7 +57,12 @@ public sealed class MemoryStressEngine : IStressEngine
                 while (Stopwatch.GetTimestamp() - start < windowTicks)
                 {
                     if (ct.IsCancellationRequested) break;
-                    bytesTouched += MemoryBurner.RandomOps(blocks, ref rng, 1024, ref errors);
+                    if (mod != null)
+                    {
+                        mod.Throttle(ct);
+                        if (ct.IsCancellationRequested) break;
+                    }
+                    bytesTouched += MemoryBurner.RandomOps(blocks, ref rng, memOps, ref errors);
                 }
 
                 double now = sw.Elapsed.TotalSeconds;
@@ -65,6 +74,7 @@ public sealed class MemoryStressEngine : IStressEngine
                 var s = new StressSample
                 {
                     Seconds = now,
+                    CpuLoadPct = mod?.CurrentLoadPct ?? 0.0,
                     ThroughputMbps = delta / 1_048_576.0 / dt,
                     RamUsedPct = MemoryStatus.UsedPct()
                 };
@@ -84,6 +94,7 @@ public sealed class MemoryStressEngine : IStressEngine
         double avg = sw.Elapsed.TotalSeconds > 0.001
             ? bytesTouched / 1_048_576.0 / sw.Elapsed.TotalSeconds
             : 0;
-        return ResultBuilder.Build(StressKind.Memory, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s");
+        return ResultBuilder.Build(StressKind.Memory, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 }

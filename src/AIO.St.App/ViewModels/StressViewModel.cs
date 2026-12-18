@@ -42,7 +42,23 @@ public partial class DurationOption : ObservableObject
     public override string ToString() => Title;
 }
 
-/// <summary>JSON format of a stress profile: { name, kind, durationSec, maxTempC, maxGpuTempC, threads, stopOnFirstError }.</summary>
+public partial class ModeOption : ObservableObject
+{
+    public StressMode Mode { get; }
+    [ObservableProperty] private string _title;
+    public ModeOption(StressMode mode, string title) { Mode = mode; _title = title; }
+    public override string ToString() => Title;
+}
+
+public partial class LoadOption : ObservableObject
+{
+    public StressLoadType LoadType { get; }
+    [ObservableProperty] private string _title;
+    public LoadOption(StressLoadType loadType, string title) { LoadType = loadType; _title = title; }
+    public override string ToString() => Title;
+}
+
+/// <summary>JSON format of a stress profile: { name, kind, durationSec, maxTempC, maxGpuTempC, threads, stopOnFirstError, mode, loadType }.</summary>
 public sealed class StressProfileData
 {
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
@@ -52,6 +68,8 @@ public sealed class StressProfileData
     [JsonPropertyName("maxGpuTempC")] public double MaxGpuTempC { get; set; }
     [JsonPropertyName("threads")] public int Threads { get; set; }
     [JsonPropertyName("stopOnFirstError")] public bool StopOnFirstError { get; set; }
+    [JsonPropertyName("mode")] public string Mode { get; set; } = "Normal";
+    [JsonPropertyName("loadType")] public string LoadType { get; set; } = "Steady";
 }
 
 public partial class ProfileOption : ObservableObject
@@ -100,12 +118,16 @@ public partial class StressViewModel : ObservableObject
     private readonly List<double> _net = new();
 
     public ObservableCollection<KindOption> Kinds { get; } = new();
+    public ObservableCollection<ModeOption> Modes { get; } = new();
+    public ObservableCollection<LoadOption> LoadTypes { get; } = new();
     public ObservableCollection<DurationOption> Durations { get; } = new();
     public ObservableCollection<ProfileOption> Profiles { get; } = new();
     public ObservableCollection<ChartSeriesOption> SeriesOptions { get; } = new();
     public ObservableCollection<string> Logs { get; } = new();
 
     [ObservableProperty] private KindOption? _selectedKind;
+    [ObservableProperty] private ModeOption? _selectedMode;
+    [ObservableProperty] private LoadOption? _selectedLoadType;
     [ObservableProperty] private DurationOption? _selectedDuration;
     [ObservableProperty] private ProfileOption? _selectedProfile;
     [ObservableProperty] private string _maxTempText = "90";
@@ -292,6 +314,8 @@ public partial class StressViewModel : ObservableObject
     private void BuildOptions()
     {
         var prevKind = SelectedKind?.Kind ?? StressKind.Cpu;
+        var prevMode = SelectedMode?.Mode ?? StressMode.Normal;
+        var prevLoad = SelectedLoadType?.LoadType ?? StressLoadType.Steady;
         var prevCustom = SelectedDuration?.IsCustom == true;
         var prevDuration = SelectedDuration?.Minutes ?? 15;
         var prevProfileNameText = ProfileName;
@@ -308,6 +332,16 @@ public partial class StressViewModel : ObservableObject
             Kinds.Add(new KindOption(k, Loc.Instance[key]));
         }
         SelectedKind = Kinds.FirstOrDefault(x => x.Kind == prevKind) ?? Kinds.FirstOrDefault();
+
+        Modes.Clear();
+        Modes.Add(new ModeOption(StressMode.Normal, Loc.Instance["stress_mode_normal"]));
+        Modes.Add(new ModeOption(StressMode.Extreme, Loc.Instance["stress_mode_extreme"]));
+        SelectedMode = Modes.FirstOrDefault(x => x.Mode == prevMode) ?? Modes.FirstOrDefault();
+
+        LoadTypes.Clear();
+        LoadTypes.Add(new LoadOption(StressLoadType.Steady, Loc.Instance["stress_load_steady"]));
+        LoadTypes.Add(new LoadOption(StressLoadType.Variable, Loc.Instance["stress_load_variable"]));
+        SelectedLoadType = LoadTypes.FirstOrDefault(x => x.LoadType == prevLoad) ?? LoadTypes.FirstOrDefault();
 
         Durations.Clear();
         foreach (var m in new[] { 15, 30, 60, 120 })
@@ -515,6 +549,17 @@ public partial class StressViewModel : ObservableObject
                 Status = string.Format(Loc.Instance["stress_profile_unknown_kind"], p.Kind);
             }
 
+            if (Enum.TryParse<StressMode>(p.Mode, ignoreCase: true, out var mode))
+            {
+                var mOpt = Modes.FirstOrDefault(m => m.Mode == mode);
+                if (mOpt is not null) SelectedMode = mOpt;
+            }
+            if (Enum.TryParse<StressLoadType>(p.LoadType, ignoreCase: true, out var lt))
+            {
+                var lOpt = LoadTypes.FirstOrDefault(l => l.LoadType == lt);
+                if (lOpt is not null) SelectedLoadType = lOpt;
+            }
+
             int sec = Math.Clamp(p.DurationSec, 1, 86400);
             var preset = Durations.FirstOrDefault(d => !d.IsCustom && d.TotalSeconds == sec);
             if (preset is not null)
@@ -614,7 +659,9 @@ public partial class StressViewModel : ObservableObject
                 MaxTempC = maxTemp,
                 MaxGpuTempC = maxGpu,
                 Threads = _threads,
-                StopOnFirstError = StopOnFirstError
+                StopOnFirstError = StopOnFirstError,
+                Mode = (SelectedMode?.Mode ?? StressMode.Normal).ToString(),
+                LoadType = (SelectedLoadType?.LoadType ?? StressLoadType.Steady).ToString()
             };
 
             var dir = ProfilesDir;
@@ -717,7 +764,9 @@ public partial class StressViewModel : ObservableObject
             MaxTemperatureC = maxTemp,
             MaxGpuTemperatureC = maxGpuTemp,
             StopOnFirstError = StopOnFirstError,
-            Threads = _threads
+            Threads = _threads,
+            Mode = SelectedMode?.Mode ?? StressMode.Normal,
+            LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady
         };
 
         _cts = new CancellationTokenSource();
@@ -828,7 +877,9 @@ public partial class StressViewModel : ObservableObject
                     MaxTemperatureC = maxTemp,
                     MaxGpuTemperatureC = maxGpuTemp,
                     StopOnFirstError = StopOnFirstError,
-                    Threads = _threads
+                    Threads = _threads,
+                    Mode = SelectedMode?.Mode ?? StressMode.Normal,
+                    LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady
                 };
 
                 var progress = new Progress<StressSample>(OnSample);
@@ -1046,7 +1097,7 @@ public partial class StressViewModel : ObservableObject
             if (items is null) return r;
 
             double? cpuTempPref = null, cpuTempFallback = null, gpuTemp = null;
-            double? cpuLoadPref = null, cpuLoadFallback = null, gpuLoad = null, ramLoad = null;
+            double? cpuLoadPref = null, cpuLoadFallback = null, gpuLoadPref = null, gpuLoadFallback = null, ramLoad = null;
             double? cpuClockPref = null, cpuClockFallback = null, gpuClock = null;
             double? cpuPowerPref = null, cpuPowerFallback = null, gpuPower = null;
             double? fanCpu = null, fanGpu = null;
@@ -1099,7 +1150,12 @@ public partial class StressViewModel : ObservableObject
                     case SensorKind.Load:
                         if (isGpu)
                         {
-                            gpuLoad = Max(gpuLoad, val);
+                            // "GPU Bus", "GPU Memory", "GPU Power", "GPU Board Power", "D3D ..." are NOT core load:
+                            // GPU Bus can read 100% while the GPU is idle. Use GPU Core, fall back to D3D 3D.
+                            if (name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase))
+                                gpuLoadPref = Max(gpuLoadPref, val);
+                            else if (name.Contains("D3D 3D", StringComparison.OrdinalIgnoreCase))
+                                gpuLoadFallback = Max(gpuLoadFallback, val);
                         }
                         else if (name.Contains("Network Utilization", StringComparison.OrdinalIgnoreCase))
                         {
@@ -1159,7 +1215,7 @@ public partial class StressViewModel : ObservableObject
             r.CpuClock = cpuClockPref ?? cpuClockFallback;
             r.CpuPower = cpuPowerPref ?? cpuPowerFallback;
             r.GpuTemp = gpuTemp;
-            r.GpuLoad = gpuLoad;
+            r.GpuLoad = gpuLoadPref ?? gpuLoadFallback;
             r.GpuPower = gpuPower;
             r.GpuClock = gpuClock;
             r.FanCpu = fanCpu;

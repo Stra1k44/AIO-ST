@@ -68,7 +68,8 @@ public sealed class GpuComputeStressEngine : IStressEngine
             }
             DebugNote("context ok (" + initSw.ElapsedMilliseconds + " ms): " + gl.Version + " | " + gl.Renderer);
 
-            kernel = ComputeKernel.TryCreate(gl, InvocationCount, LocalSizeX, InnerIterations, out string kernelError);
+            int inner = cfg.Mode == StressMode.Extreme ? InnerIterations * 2 : InnerIterations; // Extreme: ×2 внутренних итераций
+            kernel = ComputeKernel.TryCreate(gl, InvocationCount, LocalSizeX, inner, out string kernelError);
             if (kernel == null)
             {
                 DebugNote("compute kernel unavailable (" + initSw.ElapsedMilliseconds + " ms): " + kernelError);
@@ -155,7 +156,8 @@ public sealed class GpuComputeStressEngine : IStressEngine
 
             double elapsed = Math.Max(0.001, sw.Elapsed.TotalSeconds);
             double iterationsPerSec = iterations / elapsed;
-            return ResultBuilder.Build(Kind, sw.Elapsed, errors, samples, stoppedByTemp, iterationsPerSec, "iter/s");
+            return ResultBuilder.Build(Kind, sw.Elapsed, errors, samples, stoppedByTemp, iterationsPerSec, "iter/s",
+                mode: cfg.Mode, loadType: cfg.LoadType);
         }
         finally
         {

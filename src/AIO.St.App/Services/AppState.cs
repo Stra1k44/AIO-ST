@@ -55,4 +55,7 @@ public static class AppSettings
     /// <summary>LAN web dashboard (http://+:{WebDashPort}/).</summary>
     public static bool WebDashEnabled { get; set; }
     public static int WebDashPort { get; set; } = 8099;
+
+    /// <summary>Optional access key for the web dashboard; empty = open access.</summary>
+    public static string WebDashToken { get; set; } = string.Empty;
 }

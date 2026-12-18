@@ -1,6 +1,7 @@
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using AIO.St.Stress.Models;
+using AIO.St.Stress.Support;
 
 namespace AIO.St.Stress.Engines;
 
@@ -11,6 +12,8 @@ namespace AIO.St.Stress.Engines;
 internal sealed class CpuLoad : IDisposable
 {
     private const int ChunkIterations = 100_000;
+    // Extreme: чанк в 2 раза длиннее -> меньше сверок/точек синхронизации на ту же работу.
+    private const int ExtremeChunkIterations = 200_000;
 
     // Windows 11 Power Throttling: a background/console process without a visible window gets
     // EcoQoS and is scheduled onto the E-cores only (on i7-14700F: ~12 of 28 threads -> ~45% load).
@@ -34,15 +37,19 @@ internal sealed class CpuLoad : IDisposable
 
     private readonly Thread[] _threads;
     private readonly CpuInstructionSet _isa;
+    private readonly StressLoadModulator? _modulator;
+    private readonly int _chunkIterations;
     private volatile bool _stop;
     private int _errors;
 
     public CpuInstructionSet EffectiveInstructionSet => _isa;
     public int Errors => Volatile.Read(ref _errors);
 
-    public CpuLoad(int threads, CpuInstructionSet requested)
+    public CpuLoad(int threads, CpuInstructionSet requested, StressLoadModulator? modulator = null, bool extreme = false)
     {
         _isa = Resolve(requested);
+        _modulator = modulator;
+        _chunkIterations = extreme ? ExtremeChunkIterations : ChunkIterations;
         int count = threads <= 0 ? Environment.ProcessorCount : threads;
         count = Math.Clamp(count, 1, 256);
         _threads = new Thread[count];
@@ -54,6 +61,11 @@ internal sealed class CpuLoad : IDisposable
                 IsBackground = true,
                 Name = $"AIO-ST CPU stress {index}"
             };
+            if (extreme)
+            {
+                // Extreme: потоки без резерва — максимальный приоритет планировщика.
+                try { t.Priority = ThreadPriority.Highest; } catch { }
+            }
             _threads[i] = t;
         }
         for (int i = 0; i < _threads.Length; i++)
@@ -96,11 +108,13 @@ internal sealed class CpuLoad : IDisposable
         try
         {
             double seed = 1.0 + index * 0.5;
-            double expected = ComputeChunk(_isa, seed, ChunkIterations);
+            double expected = ComputeChunk(_isa, seed, _chunkIterations);
             double tolerance = Math.Abs(expected) * 1e-9 + 1e-6;
             while (!_stop)
             {
-                double sum = ComputeChunk(_isa, seed, ChunkIterations);
+                _modulator?.Throttle();
+                if (_stop) break;
+                double sum = ComputeChunk(_isa, seed, _chunkIterations);
                 if (double.IsNaN(sum) || double.IsInfinity(sum) || Math.Abs(sum - expected) > tolerance)
                     Interlocked.Increment(ref _errors);
             }

@@ -21,7 +21,9 @@ public sealed class CpuStressEngine : IStressEngine
 
         try
         {
-            using (var load = new CpuLoad(cfg.Threads, cfg.InstructionSet))
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            using (var load = new CpuLoad(cfg.Threads, cfg.InstructionSet, mod, extreme))
             {
                 double lastThermal = -10, temp = 0;
                 while (sw.Elapsed < duration && !ct.IsCancellationRequested)
@@ -37,7 +39,11 @@ public sealed class CpuStressEngine : IStressEngine
                         break;
                     }
 
-                    var s = new StressSample { Seconds = sw.Elapsed.TotalSeconds, CpuLoadPct = 100.0 };
+                    var s = new StressSample
+                    {
+                        Seconds = sw.Elapsed.TotalSeconds,
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0
+                    };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
 
@@ -51,6 +57,7 @@ public sealed class CpuStressEngine : IStressEngine
             errors++;
         }
 
-        return ResultBuilder.Build(StressKind.Cpu, sw.Elapsed, errors, samples, stoppedByTemp, 0, "");
+        return ResultBuilder.Build(StressKind.Cpu, sw.Elapsed, errors, samples, stoppedByTemp, 0, "",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 }

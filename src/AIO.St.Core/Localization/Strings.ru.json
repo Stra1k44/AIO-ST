@@ -7,7 +7,6 @@
   "nav.monitoring": "Мониторинг",
   "nav.report": "Отчёт",
   "nav.settings": "Настройки",
-
   "common.refresh": "Обновить",
   "common.start": "Запустить",
   "common.stop": "Остановить",
@@ -22,7 +21,6 @@
   "common.unknown": "Неизвестно",
   "common.seconds": "с",
   "common.minutes": "мин",
-
   "dashboard.title": "Обзор системы",
   "dashboard.hardware": "Железо",
   "dashboard.smart": "SMART",
@@ -31,7 +29,6 @@
   "dashboard.topProviders": "Основные источники событий",
   "dashboard.errors": "Ошибки",
   "dashboard.warnings": "Предупреждения",
-
   "stress.title": "Стресс-тест",
   "stress.kind": "Тип нагрузки",
   "stress.duration": "Длительность",
@@ -45,7 +42,6 @@
   "stress.load": "Нагрузка",
   "stress.clock": "Частота",
   "stress.errors": "Ошибки",
-
   "benchmark.title": "Бенчмарк",
   "benchmark.run": "Запустить бенчмарк",
   "benchmark.cpu": "Процессор",
@@ -56,7 +52,6 @@
   "benchmark.score": "Результат",
   "benchmark.unit": "Ед. изм.",
   "benchmark.details": "Подробности",
-
   "monitoring.title": "Мониторинг датчиков",
   "monitoring.sensor": "Датчик",
   "monitoring.value": "Значение",
@@ -64,7 +59,6 @@
   "monitoring.max": "Макс.",
   "monitoring.hardware": "Устройство",
   "monitoring.noSensors": "Датчики не найдены",
-
   "report.title": "Отчёт",
   "report.generate": "Сформировать отчёт",
   "report.saved": "Отчёт сохранён",
@@ -75,13 +69,11 @@
   "report.benchmarks": "Бенчмарки",
   "report.verdict": "Вердикт",
   "report.generated": "Сформирован",
-
   "settings.title": "Настройки",
   "settings.language": "Язык",
   "settings.theme": "Тема",
   "settings.themeDark": "Тёмная",
   "settings.pollInterval": "Интервал опроса, мс",
-
   "verdict.ok": "OK",
   "verdict.warning": "Внимание",
   "verdict.critical": "Критично",
@@ -91,5 +83,11 @@
   "kind.load": "Нагрузка",
   "kind.clock": "Частота",
   "kind.fan": "Вентилятор",
-  "kind.data": "Данные"
+  "kind.data": "Данные",
+  "dashboard.battery": "Батарея",
+  "report.battery": "Батарея",
+  "dashboard.ramSummary": "Сводка ОЗУ",
+  "report.ramSummary": "Сводка ОЗУ",
+  "report.ramModules": "Модули памяти",
+  "report.battery.wear": "Износ"
 }

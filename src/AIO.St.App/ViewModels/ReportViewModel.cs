@@ -43,6 +43,20 @@ public partial class ReportViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand))]
     private string _aiReportPath = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasComparison))]
+    private CompareResult? _comparison;
+
+    /// <summary>True when a report comparison result is shown on the page.</summary>
+    public bool HasComparison => Comparison is not null;
+
+    public string CompareButtonText => LocOr("report_compare_btn", "Сравнить отчёты…");
+    public string CompareTitleText => LocOr("report_compare_title", "Сравнение отчётов");
+    public string CompareColName => LocOr("report_compare_col_name", "Название");
+    public string CompareColA => LocOr("report_compare_col_a", "A");
+    public string CompareColB => LocOr("report_compare_col_b", "B");
+    public string CompareColDelta => LocOr("report_compare_col_delta", "Δ");
+
     private readonly ISensorService? _sensors;
 
     public ReportViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, IReportService report, ISensorService? sensors = null)
@@ -257,6 +271,53 @@ public partial class ReportViewModel : ObservableObject
         catch (Exception ex)
         {
             Status = string.Format(Loc.Instance["report_error"], ex.Message);
+        }
+    }
+
+    private static string LocOr(string key, string fallback)
+    {
+        var value = Loc.Instance[key];
+        return string.IsNullOrEmpty(value) || value == key ? fallback : value;
+    }
+
+    /// <summary>Кнопка «Сравнить отчёты…»: выбор двух JSON-отчётов и показ таблицы отличий на странице.</summary>
+    [RelayCommand]
+    private async Task CompareReportsAsync()
+    {
+        try
+        {
+            var dir = ReportDir;
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = LocOr("report_compare_title", "Сравнение отчётов"),
+                Filter = LocOr("report_compare_filter", "JSON-отчёты (*.json)|*.json|Все файлы (*.*)|*.*"),
+                Multiselect = true,
+                CheckFileExists = true,
+                InitialDirectory = Directory.Exists(dir) ? dir : AppPaths.LogDir,
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            var files = dlg.FileNames ?? Array.Empty<string>();
+            if (files.Length != 2)
+            {
+                Status = string.Format(
+                    LocOr("report_compare_need_two", "Выберите ровно два JSON-файла отчёта (выбрано: {0})"),
+                    files.Length);
+                return;
+            }
+
+            var service = new ReportCompareService();
+            var result = await Task.Run(() => service.Compare(files[0], files[1]));
+
+            Comparison = result;
+            Status = string.Format(
+                LocOr("report_compare_done", "Сравнение: {0} ↔ {1} — отличий: {2}"),
+                Path.GetFileName(files[0]), Path.GetFileName(files[1]), result.ChangedCount);
+        }
+        catch (Exception ex)
+        {
+            Comparison = null;
+            Status = string.Format(LocOr("report_compare_error", "Ошибка сравнения: {0}"), ex.Message);
         }
     }
 

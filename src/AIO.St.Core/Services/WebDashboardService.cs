@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -6,24 +9,123 @@ using System.Text.Json;
 namespace AIO.St.Core.Services;
 
 /// <summary>
+/// Access control for the LAN web dashboard.
+/// Empty token = open access (old behaviour). Non-empty token = "/" and "/api/sensors"
+/// require ?key=TOKEN or the aiost_key cookie, otherwise 403.
+/// </summary>
+public static class WebDashboardAuth
+{
+    public const string CookieName = "aiost_key";
+    public const string QueryParam = "key";
+
+    /// <summary>Paths that require the access key when a token is set.</summary>
+    public static bool IsProtectedPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return true;
+        var p = path!.TrimEnd('/');
+        if (p.Length == 0) p = "/";
+        return string.Equals(p, "/", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p, "/index.html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p, "/api/sensors", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// True when the request may proceed. Open when <paramref name="token"/> is empty;
+    /// otherwise requires the key in the query string (?key=...) or in the cookie header.
+    /// </summary>
+    public static bool IsAuthorized(string? path, string? query, string? token, string? cookie = null)
+    {
+        var expected = token?.Trim() ?? string.Empty;
+        if (expected.Length == 0) return true;
+        if (!IsProtectedPath(path)) return true;
+        if (KeyMatches(ExtractQueryKey(query), expected)) return true;
+        if (KeyMatches(ExtractCookie(cookie), expected)) return true;
+        return false;
+    }
+
+    /// <summary>Extracts the "key" query parameter (with or without a leading '?'), URL-decoded.</summary>
+    public static string? ExtractQueryKey(string? query)
+    {
+        if (string.IsNullOrEmpty(query)) return null;
+        var q = query!;
+        if (q.StartsWith('?')) q = q[1..];
+        foreach (var part in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            var name = WebUtility.UrlDecode(part[..eq]);
+            if (!string.Equals(name, QueryParam, StringComparison.OrdinalIgnoreCase)) continue;
+            return WebUtility.UrlDecode(part[(eq + 1)..]);
+        }
+        return null;
+    }
+
+    /// <summary>Extracts a cookie value from a Cookie request header.</summary>
+    public static string? ExtractCookie(string? cookieHeader, string name = CookieName)
+    {
+        if (string.IsNullOrEmpty(cookieHeader)) return null;
+        foreach (var part in cookieHeader!.Split(';'))
+        {
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            var n = part[..eq].Trim();
+            if (!string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) continue;
+            var v = part[(eq + 1)..].Trim();
+            try { return Uri.UnescapeDataString(v); } catch { return v; }
+        }
+        return null;
+    }
+
+    /// <summary>Constant-time comparison of a supplied key with the expected token.</summary>
+    public static bool KeyMatches(string? provided, string? token)
+    {
+        var expected = token?.Trim() ?? string.Empty;
+        if (expected.Length == 0) return true;
+        if (string.IsNullOrEmpty(provided)) return false;
+        var a = Encoding.UTF8.GetBytes(provided!);
+        var b = Encoding.UTF8.GetBytes(expected);
+        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+    }
+
+    /// <summary>True when the query carries a valid key (used to set the auth cookie).</summary>
+    public static bool HasValidQueryKey(string? query, string? token) =>
+        KeyMatches(ExtractQueryKey(query), token);
+
+    /// <summary>Set-Cookie value that remembers the key for the HTML page's fetch() polling.</summary>
+    public static string BuildCookieHeader(string token) =>
+        $"{CookieName}={Uri.EscapeDataString(token.Trim())}; Path=/; Max-Age=86400; SameSite=Lax";
+}
+
+/// <summary>
 /// Small LAN web dashboard (AIDA64 RemoteSensor-style):
 ///   GET /            — dark HTML page with live sensors (auto-refresh every 2 s)
-///   GET /api/sensors — JSON { time, count, sensors: [{ hw, name, kind, value, unit, min, max }] }
-/// Listens on http://+:{port}/ (needs admin/urlacl — the app runs elevated).
+///   GET /api/sensors — JSON { time, ip, ips, count, sensors: [{ hw, name, kind, value, unit, min, max }] }
+/// Optional token protection via WebDashboardAuth (key query param or cookie).
+/// Listens on http://+:{port}/ (needs admin/urlacl — the app runs elevated);
+/// falls back to http://localhost:{port}/ when the wildcard prefix is not permitted.
 /// </summary>
 public sealed class WebDashboardService : IDisposable
 {
     private readonly ISensorService _sensors;
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
+    private volatile string _token = string.Empty;
 
     public int Port { get; }
     public bool IsRunning => _listener?.IsListening == true;
 
-    public WebDashboardService(ISensorService sensors, int port)
+    /// <summary>Access token; empty = open access.</summary>
+    public string Token
+    {
+        get => _token;
+        set => _token = value?.Trim() ?? string.Empty;
+    }
+
+    public WebDashboardService(ISensorService sensors, int port, string? token = null)
     {
         _sensors = sensors;
         Port = port;
+        _token = token?.Trim() ?? string.Empty;
     }
 
     public bool Start()
@@ -32,9 +134,23 @@ public sealed class WebDashboardService : IDisposable
         {
             if (IsRunning) return true;
 
-            var listener = new HttpListener();
-            listener.Prefixes.Add("http://+:" + Port + "/");
-            listener.Start();
+            HttpListener? listener = null;
+            foreach (var prefix in new[] { "http://+:" + Port + "/", "http://localhost:" + Port + "/" })
+            {
+                try
+                {
+                    var l = new HttpListener();
+                    l.Prefixes.Add(prefix);
+                    l.Start();
+                    listener = l;
+                    break;
+                }
+                catch
+                {
+                    // try next prefix (e.g. no admin rights -> localhost fallback)
+                }
+            }
+            if (listener is null) return false;
             _listener = listener;
 
             var cts = new CancellationTokenSource();
@@ -76,6 +192,23 @@ public sealed class WebDashboardService : IDisposable
         try
         {
             var path = ctx.Request.Url?.AbsolutePath ?? "/";
+            var query = ctx.Request.Url?.Query ?? string.Empty;
+            var token = _token;
+            var cookie = ctx.Request.Headers["Cookie"];
+
+            if (!WebDashboardAuth.IsAuthorized(path, query, token, cookie))
+            {
+                ctx.Response.StatusCode = 403;
+                await WriteAsync(ctx.Response, "text/plain; charset=utf-8",
+                    "403 Forbidden: требуется ключ доступа (key=...)\n").ConfigureAwait(false);
+                return;
+            }
+
+            if (token.Length > 0 && WebDashboardAuth.HasValidQueryKey(query, token))
+            {
+                try { ctx.Response.Headers["Set-Cookie"] = WebDashboardAuth.BuildCookieHeader(token); } catch { }
+            }
+
             if (path == "/api/sensors")
             {
                 var json = JsonSerializer.Serialize(BuildPayload(), new JsonSerializerOptions
@@ -115,13 +248,70 @@ public sealed class WebDashboardService : IDisposable
                 max = Math.Round(s.Max, 2)
             })
             .ToList();
+        var ips = GetLocalIPv4s();
 
         return new
         {
             time = DateTimeOffset.Now.ToString("HH:mm:ss"),
+            ip = ips.Count > 0 ? ips[0] : string.Empty,
+            ips,
             count = items.Count,
             sensors = items
         };
+    }
+
+    /// <summary>Primary LAN IPv4 address of this PC (empty when none found).</summary>
+    public static string GetLocalIPv4() => GetLocalIPv4s().FirstOrDefault() ?? string.Empty;
+
+    /// <summary>
+    /// Local IPv4 addresses suitable for LAN access: Up, non-loopback, non-APIPA (169.254.x.x),
+    /// private LAN ranges and physical adapters preferred over virtual ones.
+    /// </summary>
+    public static IReadOnlyList<string> GetLocalIPv4s()
+    {
+        var found = new List<(string Ip, int Score)>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                var name = ni.Name + " " + ni.Description;
+                var virtualAdapter =
+                    name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("VMware", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Loopback", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase);
+
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var ip = ua.Address;
+                    if (IPAddress.IsLoopback(ip)) continue;
+                    var b = ip.GetAddressBytes();
+                    if (b.Length != 4) continue;
+                    if (b[0] == 169 && b[1] == 254) continue; // APIPA / link-local
+
+                    var score = 0;
+                    if (b[0] == 192 && b[1] == 168) score = 0;
+                    else if (b[0] == 10) score = 1;
+                    else if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) score = 2;
+                    else score = 3;
+                    if (virtualAdapter) score += 10;
+                    found.Add((ip.ToString(), score));
+                }
+            }
+        }
+        catch { /* ignore: return whatever was collected */ }
+
+        return found
+            .OrderBy(x => x.Score)
+            .Select(x => x.Ip)
+            .Distinct()
+            .ToList();
     }
 
     private static async Task WriteAsync(HttpListenerResponse response, string contentType, string body)
@@ -187,7 +377,7 @@ function render() {
   }
   document.getElementById('rows').innerHTML = html;
 }
-function esc(x) { return String(x).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+function esc(x) { return String(x).replace(/[&<>\"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'})[c]; }); }
 function poll() {
   fetch('/api/sensors').then(function (r) { return r.json(); }).then(function (d) {
     last = d.sensors || [];

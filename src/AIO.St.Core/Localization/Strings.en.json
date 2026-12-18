@@ -7,7 +7,6 @@
   "nav.monitoring": "Monitoring",
   "nav.report": "Report",
   "nav.settings": "Settings",
-
   "common.refresh": "Refresh",
   "common.start": "Start",
   "common.stop": "Stop",
@@ -22,7 +21,6 @@
   "common.unknown": "Unknown",
   "common.seconds": "s",
   "common.minutes": "min",
-
   "dashboard.title": "System overview",
   "dashboard.hardware": "Hardware",
   "dashboard.smart": "SMART",
@@ -31,7 +29,6 @@
   "dashboard.topProviders": "Top event providers",
   "dashboard.errors": "Errors",
   "dashboard.warnings": "Warnings",
-
   "stress.title": "Stress test",
   "stress.kind": "Load type",
   "stress.duration": "Duration",
@@ -45,7 +42,6 @@
   "stress.load": "Load",
   "stress.clock": "Clock",
   "stress.errors": "Errors",
-
   "benchmark.title": "Benchmark",
   "benchmark.run": "Run benchmark",
   "benchmark.cpu": "Processor",
@@ -56,7 +52,6 @@
   "benchmark.score": "Score",
   "benchmark.unit": "Unit",
   "benchmark.details": "Details",
-
   "monitoring.title": "Sensor monitoring",
   "monitoring.sensor": "Sensor",
   "monitoring.value": "Value",
@@ -64,7 +59,6 @@
   "monitoring.max": "Max",
   "monitoring.hardware": "Hardware",
   "monitoring.noSensors": "No sensors found",
-
   "report.title": "Report",
   "report.generate": "Generate report",
   "report.saved": "Report saved",
@@ -75,13 +69,11 @@
   "report.benchmarks": "Benchmarks",
   "report.verdict": "Verdict",
   "report.generated": "Generated",
-
   "settings.title": "Settings",
   "settings.language": "Language",
   "settings.theme": "Theme",
   "settings.themeDark": "Dark",
   "settings.pollInterval": "Poll interval, ms",
-
   "verdict.ok": "OK",
   "verdict.warning": "Warning",
   "verdict.critical": "Critical",
@@ -91,5 +83,11 @@
   "kind.load": "Load",
   "kind.clock": "Clock",
   "kind.fan": "Fan",
-  "kind.data": "Data"
+  "kind.data": "Data",
+  "dashboard.battery": "Battery",
+  "report.battery": "Battery",
+  "dashboard.ramSummary": "RAM summary",
+  "report.ramSummary": "RAM summary",
+  "report.ramModules": "Memory modules",
+  "report.battery.wear": "Wear"
 }

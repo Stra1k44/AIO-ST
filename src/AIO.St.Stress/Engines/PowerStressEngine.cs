@@ -35,7 +35,9 @@ public sealed class PowerStressEngine : IStressEngine
             Threads = cfg.Threads,
             InstructionSet = cfg.InstructionSet,
             MemoryPercent = cfg.MemoryPercent,
-            NetworkHost = cfg.NetworkHost
+            NetworkHost = cfg.NetworkHost,
+            Mode = cfg.Mode,
+            LoadType = cfg.LoadType
         };
 
         var sink = new ActionProgress<StressSample>(s =>
@@ -62,7 +64,9 @@ public sealed class PowerStressEngine : IStressEngine
 
         try
         {
-            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet))
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet, mod, extreme))
             {
                 double lastThermal = -10, temp = 0;
                 while (sw.Elapsed < duration && !ct.IsCancellationRequested)
@@ -81,7 +85,7 @@ public sealed class PowerStressEngine : IStressEngine
                     var s = new StressSample
                     {
                         Seconds = sw.Elapsed.TotalSeconds,
-                        CpuLoadPct = 100.0,
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0,
                         ThroughputMbps = Volatile.Read(ref latestThroughput)
                     };
                     samples.Add(s);
@@ -128,6 +132,7 @@ public sealed class PowerStressEngine : IStressEngine
         double elapsed = Math.Max(sw.Elapsed.TotalSeconds, 0.001);
         double throughputAvg = diskAvg > 0 ? diskAvg * Math.Min(1.0, diskElapsed / elapsed) : 0;
 
-        return ResultBuilder.Build(StressKind.Power, sw.Elapsed, errors, samples, stoppedByTemp, throughputAvg, unit);
+        return ResultBuilder.Build(StressKind.Power, sw.Elapsed, errors, samples, stoppedByTemp, throughputAvg, unit,
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 }

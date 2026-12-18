@@ -50,7 +50,9 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
 
         try
         {
-            using (var load = new IntegerLoad(cfg.Threads, ct))
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            using (var load = new IntegerLoad(cfg.Threads, ct, mod, extreme))
             {
                 _load = load;
                 double lastThermal = -10, temp = 0;
@@ -67,7 +69,11 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
                         break;
                     }
 
-                    var s = new StressSample { Seconds = sw.Elapsed.TotalSeconds, CpuLoadPct = 100.0 };
+                    var s = new StressSample
+                    {
+                        Seconds = sw.Elapsed.TotalSeconds,
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0
+                    };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
 
@@ -85,21 +91,26 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
             _load = null;
         }
 
-        return ResultBuilder.Build(StressKind.Integer, sw.Elapsed, errors, samples, stoppedByTemp, 0, "");
+        return ResultBuilder.Build(StressKind.Integer, sw.Elapsed, errors, samples, stoppedByTemp, 0, "",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 
     private sealed class IntegerLoad : IDisposable
     {
         private readonly Thread[] _threads;
         private readonly CancellationToken _ct;
+        private readonly StressLoadModulator? _modulator;
+        private readonly int _chunkIterations;
         private volatile bool _stop;
         private int _errors;
 
         public int Errors => Volatile.Read(ref _errors);
 
-        public IntegerLoad(int threads, CancellationToken ct)
+        public IntegerLoad(int threads, CancellationToken ct, StressLoadModulator? modulator = null, bool extreme = false)
         {
             _ct = ct;
+            _modulator = modulator;
+            _chunkIterations = extreme ? ChunkIterations * 2 : ChunkIterations; // Extreme: чанк ×2 между сверками
             int count = threads <= 0 ? Environment.ProcessorCount : threads;
             count = Math.Clamp(count, 1, 256);
             _threads = new Thread[count];
@@ -111,6 +122,10 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
                     IsBackground = true,
                     Name = $"AIO-ST CPU integer stress {index}"
                 };
+                if (extreme)
+                {
+                    try { t.Priority = ThreadPriority.Highest; } catch { }
+                }
                 _threads[i] = t;
             }
             for (int i = 0; i < _threads.Length; i++)
@@ -125,10 +140,12 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
             try
             {
                 int seed = 101 + index * 7;
-                long expected = ComputeChunk(seed, ChunkIterations);
+                long expected = ComputeChunk(seed, _chunkIterations);
                 while (!_stop && !_ct.IsCancellationRequested)
                 {
-                    long sum = ComputeChunk(seed, ChunkIterations);
+                    _modulator?.Throttle(_ct);
+                    if (_stop || _ct.IsCancellationRequested) break;
+                    long sum = ComputeChunk(seed, _chunkIterations);
                     if (sum != expected) Interlocked.Increment(ref _errors);
                 }
             }

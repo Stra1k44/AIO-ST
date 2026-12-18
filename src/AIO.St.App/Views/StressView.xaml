@@ -38,6 +38,18 @@
                                       SelectedItem="{Binding SelectedKind, Mode=TwoWay}" />
                         </StackPanel>
                         <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_mode_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="140" ItemsSource="{Binding Modes}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedMode, Mode=TwoWay}"
+                                      ToolTip="{Binding [stress_mode_hint], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_load_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="140" ItemsSource="{Binding LoadTypes}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedLoadType, Mode=TwoWay}"
+                                      ToolTip="{Binding [stress_load_hint], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
                             <TextBlock Text="{Binding [stress_duration], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                             <ComboBox Width="130" ItemsSource="{Binding Durations}" DisplayMemberPath="Title"
                                       SelectedItem="{Binding SelectedDuration, Mode=TwoWay}" />

@@ -58,7 +58,8 @@ public sealed class SensorService : ISensorService
                     IsMemoryEnabled = true,
                     IsStorageEnabled = true,
                     IsNetworkEnabled = true,
-                    IsControllerEnabled = true
+                    IsControllerEnabled = true,
+                    IsBatteryEnabled = true
                 };
                 _computer = computer;
             }

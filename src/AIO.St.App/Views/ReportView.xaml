@@ -21,6 +21,9 @@
                                 Command="{Binding OpenCommand}" MinWidth="96" />
                         <Button Content="{Binding [report_ai_open_folder], Source={x:Static loc:Loc.Instance}}"
                                 Command="{Binding OpenFolderCommand}" MinWidth="96" Margin="12,0,0,0" />
+                        <Button Content="{Binding CompareButtonText}"
+                                Command="{Binding CompareReportsCommand}" MinWidth="140" Margin="12,0,0,0"
+                                ToolTip="Сравнить два JSON-отчёта (JSON сохраняется командой aio-st report --out report.json)" />
                     </StackPanel>
                     <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" Margin="0,12,0,0" TextWrapping="Wrap" />
                     <TextBox Text="{Binding ReportPath, Mode=OneWay}" IsReadOnly="True" Margin="0,10,0,0"
@@ -42,6 +45,78 @@
                             Style="{StaticResource AccentButton}" Command="{Binding GoToStressTestCommand}"
                             HorizontalAlignment="Left" Margin="0,12,0,0"
                             Visibility="{Binding ShowStressButton, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0,16,0,0"
+                    Visibility="{Binding HasComparison, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding CompareTitleText}" Style="{StaticResource H2}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12">
+                        <Run Text="A: " /><Run Text="{Binding Comparison.FileA, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Comparison.GeneratedA, Mode=OneWay}" />
+                        <LineBreak />
+                        <Run Text="B: " /><Run Text="{Binding Comparison.FileB, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Comparison.GeneratedB, Mode=OneWay}" />
+                    </TextBlock>
+
+                    <ItemsControl ItemsSource="{Binding Comparison.Sections}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
+                                    <Grid Margin="0,0,4,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="1.4*" />
+                                            <ColumnDefinition Width="1.4*" />
+                                            <ColumnDefinition Width="130" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource Muted}"
+                                                   Text="{Binding DataContext.CompareColName, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <TextBlock Grid.Column="1" Style="{StaticResource Muted}"
+                                                   Text="{Binding DataContext.CompareColA, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <TextBlock Grid.Column="2" Style="{StaticResource Muted}"
+                                                   Text="{Binding DataContext.CompareColB, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <TextBlock Grid.Column="3" Style="{StaticResource Muted}" HorizontalAlignment="Right"
+                                                   Text="{Binding DataContext.CompareColDelta, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    </Grid>
+                                    <Border Height="1" Background="{StaticResource BorderBrushKey}" Margin="0,0,4,4" />
+                                    <ItemsControl ItemsSource="{Binding Rows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,2,4,2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="2*" />
+                                                        <ColumnDefinition Width="1.4*" />
+                                                        <ColumnDefinition Width="1.4*" />
+                                                        <ColumnDefinition Width="130" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource TextBrush}" Margin="0,0,8,0" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding A}" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource TextBrush}" Margin="0,0,8,0" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding B}" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource TextBrush}" Margin="0,0,8,0" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding Delta}" TextWrapping="Wrap" HorizontalAlignment="Right">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Changed}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
         </StackPanel>

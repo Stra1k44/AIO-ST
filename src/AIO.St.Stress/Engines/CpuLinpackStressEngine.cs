@@ -56,7 +56,9 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
 
         try
         {
-            using (var load = new LinpackLoad(cfg.Threads, ct))
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            using (var load = new LinpackLoad(cfg.Threads, ct, mod, extreme))
             {
                 _load = load;
                 double lastThermal = -10, temp = 0;
@@ -73,7 +75,11 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
                         break;
                     }
 
-                    var s = new StressSample { Seconds = sw.Elapsed.TotalSeconds, CpuLoadPct = 100.0 };
+                    var s = new StressSample
+                    {
+                        Seconds = sw.Elapsed.TotalSeconds,
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0
+                    };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
 
@@ -91,21 +97,27 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
             _load = null;
         }
 
-        return ResultBuilder.Build(StressKind.Linpack, sw.Elapsed, errors, samples, stoppedByTemp, 0, "");
+        return ResultBuilder.Build(StressKind.Linpack, sw.Elapsed, errors, samples, stoppedByTemp, 0, "",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 
     private sealed class LinpackLoad : IDisposable
     {
         private readonly Thread[] _threads;
         private readonly CancellationToken _ct;
+        private readonly StressLoadModulator? _modulator;
+        private readonly int _checkMask;
         private volatile bool _stop;
         private int _errors;
 
         public int Errors => Volatile.Read(ref _errors);
 
-        public LinpackLoad(int threads, CancellationToken ct)
+        public LinpackLoad(int threads, CancellationToken ct, StressLoadModulator? modulator = null, bool extreme = false)
         {
             _ct = ct;
+            _modulator = modulator;
+            // Extreme: реже проверки остановки внутри LU (каждые 64 k вместо 16) + приоритет Highest.
+            _checkMask = extreme ? 63 : 15;
             int count = threads <= 0 ? Environment.ProcessorCount : threads;
             count = Math.Clamp(count, 1, MaxWorkerThreads);
             _threads = new Thread[count];
@@ -117,6 +129,10 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
                     IsBackground = true,
                     Name = $"AIO-ST CPU linpack stress {index}"
                 };
+                if (extreme)
+                {
+                    try { t.Priority = ThreadPriority.Highest; } catch { }
+                }
                 _threads[i] = t;
             }
             for (int i = 0; i < _threads.Length; i++)
@@ -140,6 +156,12 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
 
                 while (!_stop && !_ct.IsCancellationRequested)
                 {
+                    // Variable: в фазе паузы не начинаем новое LU-разложение.
+                    if (_modulator != null)
+                    {
+                        _modulator.Throttle(_ct);
+                        if (_stop || _ct.IsCancellationRequested) break;
+                    }
                     FillMatrix(a, n, seed);
                     var status = LuFactorize(a, n, piv, out ulong sum, out bool nonFinite);
                     if (status == 2) break; // запрошена остановка посреди разложения
@@ -201,7 +223,16 @@ public sealed class CpuLinpackStressEngine : IStressEngine, IStressErrorCounter
                 for (int k = 0; k < n; k++)
                 {
                     // Остановка посреди разложения, чтобы не ждать полный проход LU при Ctrl+C/лимите.
-                    if ((k & 15) == 0 && (_stop || _ct.IsCancellationRequested)) return 2;
+                    // Variable: здесь же duty-cycle модулятор (спит в паузе, работает в окне 15%).
+                    if ((k & _checkMask) == 0)
+                    {
+                        if (_stop || _ct.IsCancellationRequested) return 2;
+                        if (_modulator != null)
+                        {
+                            _modulator.Throttle(_ct);
+                            if (_stop || _ct.IsCancellationRequested) return 2;
+                        }
+                    }
 
                     // Поиск максимального по модулю pivot в столбце k.
                     int p = k;

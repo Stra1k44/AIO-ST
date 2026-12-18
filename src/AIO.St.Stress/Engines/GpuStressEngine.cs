@@ -116,9 +116,11 @@ public sealed class GpuStressEngine : IStressEngine
             }
 
             bool dynamicIter = _mode != GpuStressMode.Fixed;
+            bool extreme = cfg.Mode == StressMode.Extreme;
             shader = ShaderProgram.TryCreate(gl, dynamicIter ? DynamicFragmentShaderSource : FragmentShaderSource, dynamicIter);
             bool useShader = shader != null;
-            int passes = gl.IsSoftware ? 4 : 32;
+            int passes = gl.IsSoftware ? 4 : (extreme ? 64 : 32); // Extreme: ×2 проходов за кадр
+            int drawRepeat = extreme ? 2 : 1;                      // Extreme: шейдер рисуется дважды за кадр
             double lastSampleTime = 0;
             double lastTempCheck = -10;
             double temp = 0;
@@ -169,14 +171,17 @@ public sealed class GpuStressEngine : IStressEngine
                         iterations = Math.Clamp(adaptiveIterations, AdaptiveMinIterations, AdaptiveMaxIterations);
                     }
 
-                    shader!.Use(now, iterations);
-                    Gl11.glClear(Gl11.GL_COLOR_BUFFER_BIT);
-                    Gl11.glBegin(Gl11.GL_QUADS);
-                    Gl11.glVertex2f(-1f, -1f);
-                    Gl11.glVertex2f(1f, -1f);
-                    Gl11.glVertex2f(1f, 1f);
-                    Gl11.glVertex2f(-1f, 1f);
-                    Gl11.glEnd();
+                    for (int rep = 0; rep < drawRepeat && !ct.IsCancellationRequested; rep++)
+                    {
+                        shader!.Use(now, iterations);
+                        Gl11.glClear(Gl11.GL_COLOR_BUFFER_BIT);
+                        Gl11.glBegin(Gl11.GL_QUADS);
+                        Gl11.glVertex2f(-1f, -1f);
+                        Gl11.glVertex2f(1f, -1f);
+                        Gl11.glVertex2f(1f, 1f);
+                        Gl11.glVertex2f(-1f, 1f);
+                        Gl11.glEnd();
+                    }
                 }
                 else
                 {
@@ -251,7 +256,8 @@ public sealed class GpuStressEngine : IStressEngine
         double elapsed = Math.Max(0.001, sw.Elapsed.TotalSeconds);
         double avgFps = frames / elapsed;
 
-        return ResultBuilder.Build(Kind, sw.Elapsed, errors, samples, stoppedByTemp, avgFps, "fps");
+        return ResultBuilder.Build(Kind, sw.Elapsed, errors, samples, stoppedByTemp, avgFps, "fps",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 
     private sealed unsafe class ShaderProgram : IDisposable

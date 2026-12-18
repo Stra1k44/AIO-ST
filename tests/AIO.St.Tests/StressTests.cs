@@ -4,6 +4,7 @@ using System.Threading;
 using AIO.St.Stress;
 using AIO.St.Stress.Engines;
 using AIO.St.Stress.Models;
+using AIO.St.Stress.Support;
 using Xunit;
 
 namespace AIO.St.Tests;
@@ -71,6 +72,64 @@ public class StressTests
         Assert.Contains(StressKind.DiskRead, kinds);
         Assert.Contains(StressKind.DiskWrite, kinds);
         Assert.Contains(StressKind.GpuCompute, kinds);
+        Assert.Contains(StressKind.DiskRandom, kinds);
+        Assert.Contains(StressKind.DiskMix, kinds);
+    }
+
+    [Fact]
+    public void DiskRandomStressEngine_Run_Two_Seconds_Produces_Clean_Result()
+    {
+        var engine = new DiskRandomStressEngine();
+        Assert.Equal(StressKind.DiskRandom, engine.Kind);
+
+        var config = new StressConfig
+        {
+            Kind = StressKind.DiskRandom,
+            Duration = TimeSpan.FromSeconds(2),
+            MaxTemperatureC = 0,
+            Threads = 2,
+        };
+
+        StressResult? result = null;
+        var ex = Record.Exception(() => result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None));
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.DiskRandom, result!.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+        Assert.Equal("IOPS", result.ThroughputUnit);
+        Assert.True(result.ThroughputAvg >= 0, "ThroughputAvg (IOPS) должен быть >= 0");
+    }
+
+    [Fact]
+    public void StressKindParser_DiskRandom_And_DiskMix_Are_Parsed()
+    {
+        Assert.True(StressKindParser.TryParse("diskrandom", out var rnd));
+        Assert.Equal(StressKind.DiskRandom, rnd);
+
+        Assert.True(StressKindParser.TryParse("diskmix", out var mix));
+        Assert.Equal(StressKind.DiskMix, mix);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task StressTestRunner_RunAsync_DiskRandom_Two_Seconds_Returns_Clean_Result()
+    {
+        var runner = new StressTestRunner(null!);
+        var config = new StressConfig
+        {
+            Kind = StressKind.DiskRandom,
+            Duration = TimeSpan.FromSeconds(2),
+            MaxTemperatureC = 0,
+            Threads = 2,
+        };
+
+        var result = await runner.RunAsync(config, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.DiskRandom, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.True(result.Samples != null && result.Samples.Count >= 1);
     }
 
     [Fact]
@@ -340,5 +399,151 @@ public class StressTests
         Assert.Equal(50, config.MemoryPercent);
         Assert.Equal(string.Empty, config.DiskPath);
         Assert.Equal("8.8.8.8", config.NetworkHost);
+        Assert.Equal(StressMode.Normal, config.Mode);
+        Assert.Equal(StressLoadType.Steady, config.LoadType);
+    }
+
+    [Fact]
+    public void StressModeParser_Parses_Normal_And_Extreme()
+    {
+        Assert.True(StressModeParser.TryParse("normal", out var normal));
+        Assert.Equal(StressMode.Normal, normal);
+
+        Assert.True(StressModeParser.TryParse(" EXTREME ", out var extreme));
+        Assert.Equal(StressMode.Extreme, extreme);
+
+        Assert.False(StressModeParser.TryParse("bogus", out var fallback));
+        Assert.Equal(StressMode.Normal, fallback);
+        Assert.False(StressModeParser.TryParse(null, out _));
+    }
+
+    [Fact]
+    public void StressLoadTypeParser_Parses_Steady_And_Variable()
+    {
+        Assert.True(StressLoadTypeParser.TryParse("steady", out var steady));
+        Assert.Equal(StressLoadType.Steady, steady);
+
+        Assert.True(StressLoadTypeParser.TryParse(" Variable ", out var variable));
+        Assert.Equal(StressLoadType.Variable, variable);
+
+        Assert.False(StressLoadTypeParser.TryParse("bogus", out var fallback));
+        Assert.Equal(StressLoadType.Steady, fallback);
+        Assert.False(StressLoadTypeParser.TryParse(null, out _));
+    }
+
+    [Fact]
+    public void StressLoadModulator_Waveform_Has_Full_And_Rest_Phases()
+    {
+        // Цикл 4 с: 3 с полная нагрузка (с плавным спадом к 3.0 с) → 1 с пауза 15%.
+        Assert.Equal(100.0, StressLoadModulator.LoadPctAt(0.0), 3);
+        Assert.Equal(100.0, StressLoadModulator.LoadPctAt(2.0), 3);
+        Assert.Equal(15.0, StressLoadModulator.LoadPctAt(3.0), 3);
+        Assert.Equal(15.0, StressLoadModulator.LoadPctAt(3.5), 3);
+        Assert.Equal(100.0, StressLoadModulator.LoadPctAt(4.0), 3);
+        Assert.Equal(100.0, StressLoadModulator.LoadPctAt(5.0), 3);
+
+        // Спад/подъём плавные (середина перехода ~57.5%).
+        double midDown = StressLoadModulator.LoadPctAt(3.0 - StressLoadModulator.RampSeconds / 2);
+        Assert.InRange(midDown, 40.0, 75.0);
+
+        // Средняя за цикл заметно ниже 100%.
+        double sum = 0;
+        for (int i = 0; i < 400; i++) sum += StressLoadModulator.LoadPctAt(i * 0.01);
+        double avg = sum / 400;
+        Assert.True(avg < 85.0, $"Средняя нагрузка за цикл должна быть заметно ниже 100%, получено {avg:0.0}%");
+        Assert.True(avg > 50.0, $"Средняя нагрузка за цикл должна быть > 50%, получено {avg:0.0}%");
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task StressTestRunner_Variable_Load_Cpu_Five_Seconds_Is_Clean_And_Lower_Than_Steady()
+    {
+        var runner = new StressTestRunner(null!);
+
+        var steady = await runner.RunAsync(new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(2),
+            MaxTemperatureC = 0,
+        }, new Progress<StressSample>(), CancellationToken.None);
+
+        var variable = await runner.RunAsync(new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(5),
+            MaxTemperatureC = 0,
+            LoadType = StressLoadType.Variable,
+        }, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(variable);
+        Assert.Equal(StressKind.Cpu, variable.Kind);
+        Assert.Equal(0, variable.Errors);
+        Assert.Equal(StressLoadType.Variable, variable.LoadType);
+        Assert.Contains("variable", variable.Summary, StringComparison.OrdinalIgnoreCase);
+
+        // Средняя загрузка в Variable заметно ниже, чем в Steady (цикл 3 с 100% + 1 с ~15%).
+        Assert.True(variable.AvgCpuLoadPct < steady.AvgCpuLoadPct - 5.0,
+            $"Variable avg load {variable.AvgCpuLoadPct:0.0}% должна быть ниже Steady {steady.AvgCpuLoadPct:0.0}%");
+        Assert.True(variable.AvgCpuLoadPct < 95.0,
+            $"Variable avg load должна быть заметно ниже 100%, получено {variable.AvgCpuLoadPct:0.0}%");
+
+        // Нагрузка колеблется (есть и полная фаза, и пауза).
+        Assert.True(variable.Samples.Count >= 5, "Должно быть достаточно сэмплов для 5-секундного прогона");
+        double maxLoad = 0, minLoad = 100;
+        foreach (var s in variable.Samples)
+        {
+            if (s.CpuLoadPct > maxLoad) maxLoad = s.CpuLoadPct;
+            if (s.CpuLoadPct < minLoad) minLoad = s.CpuLoadPct;
+        }
+        Assert.True(maxLoad - minLoad > 30.0,
+            $"Нагрузка должна колебаться: min {minLoad:0.0}%, max {maxLoad:0.0}%");
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task StressTestRunner_Extreme_Mode_Cpu_Is_Clean_And_Noted_In_Summary()
+    {
+        var runner = new StressTestRunner(null!);
+        var result = await runner.RunAsync(new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            Mode = StressMode.Extreme,
+        }, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.Cpu, result.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.Equal(StressMode.Extreme, result.Mode);
+        Assert.Contains("extreme", result.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.Samples != null && result.Samples.Count >= 1);
+    }
+
+    [Fact]
+    public void DiskStressEngine_Write_Variable_Load_Pauses_In_Rest_Phase()
+    {
+        var engine = new DiskStressEngine(DiskStressMode.Write);
+        var config = new StressConfig
+        {
+            Kind = StressKind.DiskWrite,
+            Duration = TimeSpan.FromSeconds(3.5),
+            MaxTemperatureC = 0,
+            LoadType = StressLoadType.Variable,
+        };
+
+        StressResult? result = null;
+        var ex = Record.Exception(() => result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None));
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.Equal(StressKind.DiskWrite, result!.Kind);
+        Assert.Equal(0, result.Errors);
+        Assert.Equal(StressLoadType.Variable, result.LoadType);
+        Assert.Contains("variable", result.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.Samples.Count >= 5, "Должен быть хотя бы один сэмпл на 200 мс окно");
+
+        // В фазе паузы (1 с из 4 с) новых операций нет -> есть сэмплы с почти нулевой пропускной способностью.
+        double min = double.MaxValue;
+        foreach (var s in result.Samples) if (s.ThroughputMbps < min) min = s.ThroughputMbps;
+        Assert.True(min < 5.0, $"Ожидалась пауза с ~0 MB/s в Variable-режиме, минимум {min:0.0} MB/s (avg {result.ThroughputAvg:0.0})");
     }
 }

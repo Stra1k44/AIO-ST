@@ -25,6 +25,11 @@ public static class BenchmarkRunner
         new BenchmarkTestInfo("sha", "SHA-256", "SHA-256"),
         new BenchmarkTestInfo("mem-latency", "Latency", "Memory Latency"),
         new BenchmarkTestInfo("disk-random", "4K Random", "Disk 4K Random"),
+        new BenchmarkTestInfo("zlib", "ZLib", "ZLib"),
+        new BenchmarkTestInfo("julia", "Julia", "Julia"),
+        new BenchmarkTestInfo("fractal", "Fractal", "Fractal"),
+        new BenchmarkTestInfo("sinjulia", "SinJulia", "SinJulia"),
+        new BenchmarkTestInfo("gpgpu", "GPGPU", "GPGPU"),
     };
 
     public static List<BenchmarkResult> RunAll(IProgress<string>? progress = null)
@@ -138,6 +143,26 @@ public static class BenchmarkRunner
                     case "disk-random":
                         progress?.Report("Disk 4K Random");
                         results.Add(Safe(() => stress.RunDiskRandom(), test.ResultName));
+                        break;
+                    case "zlib":
+                        progress?.Report("ZLib");
+                        results.Add(Safe(() => stress.RunZlib(), test.ResultName));
+                        break;
+                    case "julia":
+                        progress?.Report("Julia");
+                        results.Add(Safe(() => stress.RunJulia(), test.ResultName));
+                        break;
+                    case "fractal":
+                        progress?.Report("Fractal");
+                        results.Add(Safe(() => stress.RunFractal(), test.ResultName));
+                        break;
+                    case "sinjulia":
+                        progress?.Report("SinJulia");
+                        results.Add(Safe(() => stress.RunSinJulia(), test.ResultName));
+                        break;
+                    case "gpgpu":
+                        progress?.Report("GPGPU");
+                        results.Add(Safe(() => stress.RunGpgpu(), test.ResultName));
                         break;
                 }
             }

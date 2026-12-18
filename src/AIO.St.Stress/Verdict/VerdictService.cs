@@ -15,6 +15,7 @@ public sealed class VerdictService : IVerdictService
     public const string AreaSensors = "Датчики";
     public const string AreaEvents = "Журнал событий";
     public const string AreaDevices = "Устройства";
+    public const string AreaBattery = "Батарея";
     public const string NoData = "нет данных";
 
     public List<VerdictItem> Evaluate(
@@ -32,6 +33,7 @@ public sealed class VerdictService : IVerdictService
         try { EvaluateSensors(sensors, items); } catch { items.Add(Make(AreaSensors, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить датчики")); }
         try { EvaluateEvents(events, items); } catch { items.Add(Make(AreaEvents, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить журнал")); }
         try { EvaluateDevices(hw, items); } catch { items.Add(Make(AreaDevices, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить устройства")); }
+        try { EvaluateBattery(hw, items); } catch { items.Add(Make(AreaBattery, VerdictStatus.Unknown, "Ошибка оценки", "не удалось оценить батарею")); }
 
         return items;
     }
@@ -370,6 +372,31 @@ public sealed class VerdictService : IVerdictService
         string detail = string.Join("; ", brief);
         if (entries.Count > brief.Count) detail += $"; ещё {entries.Count - brief.Count}";
         items.Add(Make(AreaDevices, VerdictStatus.Warning, "Проблемные устройства", detail));
+    }
+
+    // ---------------------------------------------------------------- Battery
+
+    private static void EvaluateBattery(HardwareInfo? hw, List<VerdictItem> items)
+    {
+        var battery = hw?.BatteryInfo;
+        if (battery == null || !battery.Present) return;
+
+        double? wear = battery.WearPct;
+        if (!wear.HasValue)
+        {
+            items.Add(Make(AreaBattery, VerdictStatus.Unknown, "Батарея", "износ не определён: нет данных о ёмкости"));
+            return;
+        }
+
+        if (wear.Value > 50)
+        {
+            items.Add(Make(AreaBattery, VerdictStatus.Warning, "Батарея — большой износ",
+                $"износ {wear.Value:0.#}% (остаточная ёмкость {battery.HealthPct:0.#}%)"));
+        }
+        else
+        {
+            items.Add(Make(AreaBattery, VerdictStatus.Ok, "Батарея", $"OK: износ {wear.Value:0.#}%"));
+        }
     }
 
     // ---------------------------------------------------------------- helpers

@@ -142,7 +142,10 @@ internal static class ResultBuilder
         StressKind.GpuAdaptive => "GPU Adaptive",
         StressKind.DiskRead => "Disk Read",
         StressKind.DiskWrite => "Disk Write",
+        StressKind.DiskRandom => "Диск: random 4K",
+        StressKind.DiskMix => "Диск: random 4K mix",
         StressKind.GpuCompute => "GPU Compute",
+        StressKind.GpuD3D11 => "GPU Compute (D3D11)",
         StressKind.All => "All",
         _ => kind.ToString()
     };
@@ -155,8 +158,9 @@ internal static class ResultBuilder
         return kind switch
         {
             StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive
-                or StressKind.GpuCompute => s.GpuTempC,
+                or StressKind.GpuCompute or StressKind.GpuD3D11 => s.GpuTempC,
             StressKind.Power => Math.Max(s.CpuTempC, s.GpuTempC),
+            StressKind.DiskRandom or StressKind.DiskMix => 0,
             _ => s.CpuTempC
         };
     }
@@ -164,7 +168,8 @@ internal static class ResultBuilder
     public static StressResult Build(
         StressKind kind, TimeSpan duration, int errors, List<StressSample> samples,
         bool stoppedByTemp, double throughputAvg, string throughputUnit, string? summaryOverride = null,
-        bool stoppedByError = false)
+        bool stoppedByError = false, StressMode mode = StressMode.Normal,
+        StressLoadType loadType = StressLoadType.Steady)
     {
         samples ??= new List<StressSample>();
         double minT = double.MaxValue, maxT = double.MinValue, sumT = 0; int nT = 0;
@@ -201,7 +206,9 @@ internal static class ResultBuilder
             AvgCpuClockMhz = nClock > 0 ? sumClock / nClock : 0,
             ThroughputAvg = throughputAvg,
             ThroughputUnit = throughputUnit ?? "",
-            Samples = samples
+            Samples = samples,
+            Mode = mode,
+            LoadType = loadType
         };
         r.Summary = summaryOverride ?? BuildSummary(kind, r);
         return r;
@@ -209,7 +216,7 @@ internal static class ResultBuilder
 
     public static string BuildSummary(StressKind kind, StressResult r)
     {
-        var parts = new List<string>(4);
+        var parts = new List<string>(5);
         if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power or StressKind.Integer or StressKind.Cache or StressKind.Linpack)
             parts.Add($"{r.AvgCpuLoadPct:0}% load");
         if (r.AvgTempC > 0) parts.Add($"{r.AvgTempC:0.0}\u00B0C avg");
@@ -218,6 +225,43 @@ internal static class ResultBuilder
         parts.Add($"{r.Errors} errors");
         if (r.StoppedByTemperature) parts.Add("stopped by temperature");
         if (r.StoppedByError) parts.Add("stopped by errors");
+        string modeNote = ModeNote(kind, r.Mode, r.LoadType);
+        if (modeNote.Length > 0) parts.Add(modeNote);
         return $"{KindLabel(kind)}: {string.Join(", ", parts)}";
+    }
+
+    /// <summary>
+    /// Краткое описание отличий Extreme/Variable для Summary: чем именно отличается нагрузка.
+    /// Пустая строка для Normal+Steady (текущее поведение, Summary не меняется).
+    /// </summary>
+    public static string ModeNote(StressKind kind, StressMode mode, StressLoadType loadType)
+    {
+        var notes = new List<string>(2);
+
+        if (mode == StressMode.Extreme)
+        {
+            string detail = kind switch
+            {
+                StressKind.Cpu or StressKind.CpuRam or StressKind.Integer or StressKind.Cache
+                    => "2x chunk iterations, Highest thread priority",
+                StressKind.Linpack => "Highest thread priority, rare stop checks",
+                StressKind.Memory => "2x memory ops per batch",
+                StressKind.Power => "CPU 2x chunk + Highest priority, 2 disk streams",
+                StressKind.Disk or StressKind.DiskRead or StressKind.DiskWrite
+                    => "2 IO streams, 16 MB buffers",
+                StressKind.DiskRandom or StressKind.DiskMix => "up to 8 worker threads",
+                StressKind.Gpu or StressKind.GpuVariable or StressKind.GpuAdaptive
+                    => "2x draw passes per frame",
+                StressKind.GpuCompute => "2x compute inner iterations",
+                StressKind.GpuD3D11 => "2x D3D11 inner iterations",
+                _ => "extra load not applicable for this kind"
+            };
+            notes.Add($"extreme mode ({detail})");
+        }
+
+        if (loadType == StressLoadType.Variable)
+            notes.Add($"variable load (4s cycle: 3s 100% / 1s {StressLoadModulator.RestLoadPct:0}%)");
+
+        return string.Join(", ", notes);
     }
 }

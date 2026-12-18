@@ -1,10 +1,15 @@
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.Core.Services;
+using QRCoder;
 
 namespace AIO.St.App.ViewModels;
 
@@ -29,6 +34,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly ILocalizer _localizer;
     private bool _initialized;
     private bool _syncingLimitText;
+    private bool _syncingWebDashToken;
 
     public LanguageOption[] Languages { get; }
     public PollIntervalOption[] PollIntervals { get; }
@@ -39,6 +45,19 @@ public partial class SettingsViewModel : ObservableObject
 
     public string ThemeText => Loc.Instance["settings_theme_line"];
 
+    // Web dashboard strings: use localization keys when present, otherwise built-in fallback.
+    public string WebDashUrlLabel => Tr("settings_webdash_url", "Адрес дашборда", "Dashboard address");
+    public string WebDashCopyText => Tr("settings_webdash_copy", "Копировать адрес", "Copy address");
+    public string WebDashCopiedText => Tr("settings_webdash_copied", "Адрес скопирован в буфер обмена", "Address copied to clipboard");
+    public string WebDashTokenLabel => Tr("settings_webdash_token", "Ключ доступа", "Access key");
+    public string WebDashTokenHint => Tr("settings_webdash_token_hint",
+        "Пусто = без ключа (дашборд открыт всем в сети). С ключом адрес содержит ?key=… — открой его или отсканируй QR.",
+        "Empty = no key (dashboard is open to everyone on the LAN). With a key the address includes ?key=… — open it or scan the QR.");
+    public string WebDashNewKeyText => Tr("settings_webdash_new_key", "Новый ключ", "New key");
+    public string WebDashInternetHint => Tr("settings_webdash_internet_hint",
+        "Из интернета: пробросьте порт 8099 на роутере (или используйте VPN).",
+        "From the internet: forward port 8099 on your router (or use a VPN).");
+
     [ObservableProperty] private LanguageOption? _selectedLanguage;
     [ObservableProperty] private int _selectedPollInterval;
     [ObservableProperty] private string _status = string.Empty;
@@ -48,6 +67,10 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _autoStart;
     [ObservableProperty] private string _reportDir = string.Empty;
     [ObservableProperty] private bool _webDashEnabled;
+    [ObservableProperty] private string _webDashUrl = string.Empty;
+    [ObservableProperty] private string _webDashToken = string.Empty;
+    [ObservableProperty] private bool _webDashTokenEnabled;
+    [ObservableProperty] private ImageSource? _webDashQrImage;
 
     public SettingsViewModel(ILocalizer localizer)
     {
@@ -72,6 +95,14 @@ public partial class SettingsViewModel : ObservableObject
         _autoStart = AIO.St.App.Services.AutoStart.IsEnabled();
         _reportDir = string.IsNullOrWhiteSpace(AppSettings.ReportDir) ? AppPaths.LogDir : AppSettings.ReportDir;
         _webDashEnabled = AppSettings.WebDashEnabled;
+        _syncingWebDashToken = true;
+        try
+        {
+            _webDashToken = AppSettings.WebDashToken ?? string.Empty;
+            _webDashTokenEnabled = !string.IsNullOrWhiteSpace(_webDashToken);
+        }
+        finally { _syncingWebDashToken = false; }
+        RefreshWebDash();
         _initialized = true;
     }
 
@@ -85,6 +116,101 @@ public partial class SettingsViewModel : ObservableObject
     {
         WebDashboardHost.Apply(value);
         if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnWebDashTokenChanged(string value)
+    {
+        if (_syncingWebDashToken) return;
+        var normalized = (value ?? string.Empty).Trim();
+        if (!string.Equals(normalized, value, StringComparison.Ordinal))
+        {
+            _syncingWebDashToken = true;
+            try { WebDashToken = normalized; } finally { _syncingWebDashToken = false; }
+        }
+        AppSettings.WebDashToken = normalized;
+        WebDashboardHost.SetToken(normalized);
+        _syncingWebDashToken = true;
+        try { WebDashTokenEnabled = normalized.Length > 0; } finally { _syncingWebDashToken = false; }
+        RefreshWebDash();
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnWebDashTokenEnabledChanged(bool value)
+    {
+        if (_syncingWebDashToken) return;
+        if (value)
+        {
+            if (string.IsNullOrWhiteSpace(WebDashToken)) WebDashToken = GenerateToken();
+        }
+        else if (!string.IsNullOrEmpty(WebDashToken))
+        {
+            WebDashToken = string.Empty;
+        }
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    [RelayCommand]
+    private void CopyWebDashUrl()
+    {
+        try
+        {
+            Clipboard.SetText(WebDashUrl);
+            Status = WebDashCopiedText;
+        }
+        catch
+        {
+            try
+            {
+                Clipboard.SetDataObject(WebDashUrl, true);
+                Status = WebDashCopiedText;
+            }
+            catch { Status = Loc.Instance["common_error"]; }
+        }
+    }
+
+    [RelayCommand]
+    private void NewWebDashToken()
+    {
+        _syncingWebDashToken = true;
+        try { WebDashTokenEnabled = true; } finally { _syncingWebDashToken = false; }
+        WebDashToken = GenerateToken();
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    private void RefreshWebDash()
+    {
+        WebDashUrl = WebDashboardHost.BuildUrl(WebDashboardHost.LocalIp, WebDashboardHost.Port, WebDashToken);
+        WebDashQrImage = BuildQr(WebDashUrl);
+    }
+
+    private static string GenerateToken() =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    private static ImageSource? BuildQr(string text)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+            var png = new PngByteQRCode(data).GetGraphic(8);
+            using var ms = new MemoryStream(png);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = ms;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch { return null; }
+    }
+
+    private static string Tr(string key, string ru, string en)
+    {
+        var value = Loc.Instance[key];
+        if (!string.IsNullOrEmpty(value) && value != key) return value;
+        return string.Equals(Loc.Instance.Culture, "en", StringComparison.OrdinalIgnoreCase) ? en : ru;
     }
 
     [RelayCommand]
@@ -122,6 +248,13 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(PollLabel));
         OnPropertyChanged(nameof(PollHint));
         OnPropertyChanged(nameof(ThemeText));
+        OnPropertyChanged(nameof(WebDashUrlLabel));
+        OnPropertyChanged(nameof(WebDashCopyText));
+        OnPropertyChanged(nameof(WebDashCopiedText));
+        OnPropertyChanged(nameof(WebDashTokenLabel));
+        OnPropertyChanged(nameof(WebDashTokenHint));
+        OnPropertyChanged(nameof(WebDashNewKeyText));
+        OnPropertyChanged(nameof(WebDashInternetHint));
         if (_initialized) Status = Loc.Instance["settings_saved"];
     }
 

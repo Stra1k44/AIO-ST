@@ -65,7 +65,26 @@
 
                     <CheckBox Content="{Binding [settings_webdash], Source={x:Static loc:Loc.Instance}}"
                               IsChecked="{Binding WebDashEnabled, Mode=TwoWay}" Margin="0,0,0,4" />
-                    <TextBlock Text="{Binding [settings_webdash_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,16" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding [settings_webdash_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding WebDashInternetHint}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap" />
+
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="{Binding WebDashUrlLabel}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBox Width="300" Text="{Binding WebDashUrl, Mode=OneWay}" IsReadOnly="True" />
+                            <Button Content="{Binding WebDashCopyText}" Command="{Binding CopyWebDashUrlCommand}" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <Image Source="{Binding WebDashQrImage}" Width="132" Height="132" HorizontalAlignment="Left"
+                               Margin="0,4,0,8" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                               Visibility="{Binding WebDashEnabled, Converter={StaticResource BoolToVis}}" />
+                        <CheckBox Content="{Binding WebDashTokenLabel}" IsChecked="{Binding WebDashTokenEnabled, Mode=TwoWay}" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBox Width="300" Text="{Binding WebDashToken, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                     FontFamily="Consolas" IsEnabled="{Binding WebDashTokenEnabled}" />
+                            <Button Content="{Binding WebDashNewKeyText}" Command="{Binding NewWebDashTokenCommand}" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding WebDashTokenHint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
 
                     <TextBlock Text="{Binding ThemeText}" Margin="0,0,0,16" />
 

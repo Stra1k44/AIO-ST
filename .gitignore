@@ -12,3 +12,4 @@ publish_cli/
 /AIO-ST-v*.exe
 
 /log/
+.worktrees/

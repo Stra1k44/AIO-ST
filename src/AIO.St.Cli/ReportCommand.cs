@@ -18,7 +18,13 @@ internal static class ReportCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
-        map.RejectUnknown("out", "stress", "format", "ai");
+        map.RejectUnknown("out", "stress", "format", "ai", "compare");
+
+        // Режим сравнения двух JSON-отчётов: report --compare A.json B.json [--out compare.html]
+        if (map.Has("compare"))
+        {
+            return RunCompare(map);
+        }
 
         var outPath = map.GetString("out");
         if (!map.Has("out"))
@@ -409,6 +415,112 @@ internal static class ReportCommand
         }
 
         return verdict;
+    }
+
+    private static int RunCompare(ArgMap map)
+    {
+        foreach (var incompatible in new[] { "stress", "format", "ai" })
+        {
+            if (map.Has(incompatible))
+            {
+                map.Errors.Add($"параметр '--{incompatible}' несовместим с '--compare'");
+            }
+        }
+
+        var fileA = map.GetString("compare");
+        string? fileB = map.Positional.Count > 0 ? map.Positional[0] : null;
+        if (fileB == null)
+        {
+            map.Errors.Add("не указан второй файл: report --compare <A.json> <B.json> [--out <compare.html>]");
+        }
+        if (map.Positional.Count > 1)
+        {
+            map.Errors.Add($"лишний аргумент '{map.Positional[1]}'");
+        }
+
+        string? outPath = null;
+        if (map.Has("out"))
+        {
+            outPath = map.GetString("out");
+        }
+
+        if (map.Errors.Count > 0 || string.IsNullOrWhiteSpace(fileA) || string.IsNullOrWhiteSpace(fileB))
+        {
+            return Cli.UsageError(map);
+        }
+
+        CompareResult result;
+        try
+        {
+            result = new ReportCompareService().Compare(fileA!, fileB!);
+        }
+        catch (Exception ex)
+        {
+            return Cli.Fail(Cli.RuntimeError, "не удалось сравнить отчёты: " + ex.Message);
+        }
+
+        PrintCompare(result);
+
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            var fullPath = SafeFullPath(outPath!);
+            try
+            {
+                new ReportCompareService().SaveHtml(result, fullPath);
+            }
+            catch (Exception ex)
+            {
+                return Cli.Fail(Cli.RuntimeError, "не удалось сохранить HTML-сравнение: " + ex.Message);
+            }
+
+            string sizeText = "";
+            try
+            {
+                var info = new FileInfo(fullPath);
+                if (info.Exists)
+                {
+                    sizeText = string.Create(CultureInfo.InvariantCulture, $" ({info.Length} байт)");
+                }
+            }
+            catch
+            {
+                // Размер файла — необязательная информация.
+            }
+
+            Console.WriteLine("Сравнение сохранено: " + fullPath + sizeText);
+        }
+
+        return Cli.Ok;
+    }
+
+    private static void PrintCompare(CompareResult result)
+    {
+        Console.WriteLine("Сравнение отчётов");
+        Console.WriteLine("  A: " + FileLine(result.FileA, result.GeneratedA));
+        Console.WriteLine("  B: " + FileLine(result.FileB, result.GeneratedB));
+
+        foreach (var section in result.Sections)
+        {
+            Console.WriteLine();
+            Console.WriteLine("== " + section.Title + " ==");
+            var rows = new List<string[]>();
+            foreach (var row in section.Rows)
+            {
+                rows.Add(new[] { row.Name, row.A, row.B, row.Delta });
+            }
+            Output.Table(new[] { "Название", "A", "B", "Δ" }, rows);
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("Отличий: " + result.ChangedCount.ToString(CultureInfo.InvariantCulture) +
+                          " из " + result.RowCount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static string FileLine(string path, string generated)
+    {
+        string p = string.IsNullOrWhiteSpace(path) ? "—" : path.Trim();
+        if (string.IsNullOrWhiteSpace(generated)) return p;
+        return p + "  (сформирован: " + generated + ")";
     }
 
     private static string InferFormat(string? path)

@@ -31,7 +31,10 @@ public sealed class CpuRamStressEngine : IStressEngine
                     "CPU+RAM: memory allocation failed");
             }
 
-            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet))
+            var mod = StressLoadModulator.Ensure(cfg);
+            bool extreme = cfg.Mode == StressMode.Extreme;
+            int memOps = extreme ? 2048 : 1024; // Extreme: больший батч случайных операций за раз
+            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet, mod, extreme))
             {
                 uint rng = 0x85EBCA6Bu;
                 double lastThermal = -10, temp = 0, lastSample = 0;
@@ -55,7 +58,12 @@ public sealed class CpuRamStressEngine : IStressEngine
                     while (Stopwatch.GetTimestamp() - start < windowTicks)
                     {
                         if (ct.IsCancellationRequested) break;
-                        bytesTouched += MemoryBurner.RandomOps(blocks, ref rng, 1024, ref errors);
+                        if (mod != null)
+                        {
+                            mod.Throttle(ct);
+                            if (ct.IsCancellationRequested) break;
+                        }
+                        bytesTouched += MemoryBurner.RandomOps(blocks, ref rng, memOps, ref errors);
                     }
 
                     double now = sw.Elapsed.TotalSeconds;
@@ -67,7 +75,7 @@ public sealed class CpuRamStressEngine : IStressEngine
                     var s = new StressSample
                     {
                         Seconds = now,
-                        CpuLoadPct = 100.0,
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0,
                         ThroughputMbps = delta / 1_048_576.0 / dt,
                         RamUsedPct = MemoryStatus.UsedPct()
                     };
@@ -89,6 +97,7 @@ public sealed class CpuRamStressEngine : IStressEngine
         double avg = sw.Elapsed.TotalSeconds > 0.001
             ? bytesTouched / 1_048_576.0 / sw.Elapsed.TotalSeconds
             : 0;
-        return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s");
+        return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s",
+            mode: cfg.Mode, loadType: cfg.LoadType);
     }
 }

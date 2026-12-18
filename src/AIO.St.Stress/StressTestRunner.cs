@@ -24,7 +24,7 @@ public sealed class StressTestRunner
         StressKind.Disk, StressKind.Power, StressKind.Network, StressKind.Vram,
         StressKind.Integer, StressKind.Cache, StressKind.Linpack,
         StressKind.GpuVariable, StressKind.GpuAdaptive, StressKind.DiskRead, StressKind.DiskWrite,
-        StressKind.GpuCompute
+        StressKind.GpuCompute, StressKind.DiskRandom, StressKind.DiskMix, StressKind.GpuD3D11
     };
 
     public async Task<StressResult> RunAsync(StressConfig config, IProgress<StressSample> progress, CancellationToken ct)
@@ -35,6 +35,18 @@ public sealed class StressTestRunner
         IStressEngine engine;
         try { engine = CreateEngine(cfg.Kind); }
         catch (Exception ex) { return ErrorResult(cfg.Kind, "Engine init error: " + ex.Message); }
+
+        // Variable load: единый модулятор на прогон (движки берут его из конфига).
+        StressLoadModulator? modulator = null;
+        if (cfg.LoadType == StressLoadType.Variable)
+        {
+            modulator = new StressLoadModulator();
+            cfg.LoadModulator = modulator;
+        }
+        else
+        {
+            cfg.LoadModulator = null;
+        }
 
         var samples = new List<StressSample>();
         var sw = Stopwatch.StartNew();
@@ -75,9 +87,12 @@ public sealed class StressTestRunner
                 try
                 {
                     var v = ReadSensors(_sensors);
-                    if (v.CpuLoad <= 0 && cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power
-                            or StressKind.Integer or StressKind.Cache or StressKind.Linpack)
-                        v.CpuLoad = 100.0; // CPU-bound engine: sensors unavailable -> engine drives all cores
+                    bool cpuBoundKind = cfg.Kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power
+                            or StressKind.Integer or StressKind.Cache or StressKind.Linpack;
+                    if (v.CpuLoad <= 0 && (cpuBoundKind || (modulator != null && cfg.Kind == StressKind.Memory)))
+                        // CPU-bound engine: датчиков нет -> движок сам задаёт загрузку (100% в Steady,
+                        // цикл 100%→15% в Variable — тогда показываем целевую нагрузку модулятора).
+                        v.CpuLoad = modulator != null ? modulator.CurrentLoadPct : 100.0;
                     double thr = Volatile.Read(ref latestThroughput);
                     var sample = new StressSample
                     {
@@ -103,13 +118,14 @@ public sealed class StressTestRunner
 
                     double tempLimit = cfg.Kind is StressKind.Gpu or StressKind.Vram
                             or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.GpuCompute
-                            or StressKind.Power
+                            or StressKind.GpuD3D11 or StressKind.Power
                         ? (cfg.MaxGpuTemperatureC > 0 ? cfg.MaxGpuTemperatureC : cfg.MaxTemperatureC)
                         : cfg.MaxTemperatureC;
                     if (tempLimit > 0)
                     {
                         double monitored = cfg.Kind is StressKind.Gpu or StressKind.Vram
                                 or StressKind.GpuVariable or StressKind.GpuAdaptive or StressKind.GpuCompute
+                                or StressKind.GpuD3D11
                             ? Math.Max(v.GpuTemp, v.CpuTemp)
                             : Math.Max(v.CpuTemp, cfg.Kind == StressKind.Power ? v.GpuTemp : 0);
                         if (monitored > tempLimit)
@@ -156,7 +172,7 @@ public sealed class StressTestRunner
 
         // Unsupported / empty-engine passthrough (e.g. GPU: "GPU test not supported ...").
         if (cfg.Kind is StressKind.Gpu or StressKind.Vram or StressKind.GpuVariable or StressKind.GpuAdaptive
-                or StressKind.GpuCompute
+                or StressKind.GpuCompute or StressKind.GpuD3D11
             && engineResult.Samples.Count == 0 && engineResult.Errors == 0
             && !string.IsNullOrEmpty(engineResult.Summary))
         {
@@ -190,13 +206,29 @@ public sealed class StressTestRunner
         else if (cfg.Kind == StressKind.GpuCompute && !string.IsNullOrEmpty(engineResult.Summary)
                  && engineResult.Summary.Contains(GpuComputeStressEngine.FallbackNote, StringComparison.Ordinal))
             summaryOverride = engineResult.Summary;
+        else if (cfg.Kind == StressKind.GpuD3D11 && !string.IsNullOrEmpty(engineResult.Summary)
+                 && engineResult.Summary.Contains(GpuD3D11ComputeStressEngine.FallbackNote, StringComparison.Ordinal))
+            summaryOverride = engineResult.Summary;
         else if (samples.Count == 0 && !string.IsNullOrWhiteSpace(engineResult.Summary) && errors > 0)
             summaryOverride = engineResult.Summary;
+
+        // Для Summary-ов, собранных движком (Network/GPU-fallback/ошибки), добавляем пометку
+        // Extreme/Variable, если её там ещё нет (обычный BuildSummary добавляет её сам).
+        if (summaryOverride != null)
+        {
+            if (cfg.Mode == StressMode.Extreme
+                && !summaryOverride.Contains("extreme mode", StringComparison.OrdinalIgnoreCase))
+                summaryOverride += "; " + ResultBuilder.ModeNote(cfg.Kind, StressMode.Extreme, StressLoadType.Steady);
+            if (cfg.LoadType == StressLoadType.Variable
+                && !summaryOverride.Contains("variable load", StringComparison.OrdinalIgnoreCase))
+                summaryOverride += "; " + ResultBuilder.ModeNote(cfg.Kind, StressMode.Normal, StressLoadType.Variable);
+        }
 
         try
         {
             return ResultBuilder.Build(cfg.Kind, duration, errors, samples, stopped, throughputAvg,
-                engineResult.ThroughputUnit ?? "", summaryOverride, stoppedByError);
+                engineResult.ThroughputUnit ?? "", summaryOverride, stoppedByError,
+                mode: cfg.Mode, loadType: cfg.LoadType);
         }
         catch (Exception ex)
         {
@@ -211,11 +243,14 @@ public sealed class StressTestRunner
         StressKind.Memory => new MemoryStressEngine(),
         StressKind.Gpu => new GpuStressEngine(GpuStressMode.Fixed),
         StressKind.GpuCompute => new GpuComputeStressEngine(),
+        StressKind.GpuD3D11 => new GpuD3D11ComputeStressEngine(),
         StressKind.GpuVariable => new GpuStressEngine(GpuStressMode.Variable),
         StressKind.GpuAdaptive => new GpuStressEngine(GpuStressMode.Adaptive),
         StressKind.Disk => new DiskStressEngine(DiskStressMode.Combined),
         StressKind.DiskRead => new DiskStressEngine(DiskStressMode.Read),
         StressKind.DiskWrite => new DiskStressEngine(DiskStressMode.Write),
+        StressKind.DiskRandom => new DiskRandomStressEngine(DiskRandomMode.ReadWriteVerify),
+        StressKind.DiskMix => new DiskRandomStressEngine(DiskRandomMode.Mix),
         StressKind.Power => new PowerStressEngine(),
         StressKind.Network => new NetworkStressEngine(),
         StressKind.Vram => new VramStressEngine(),

@@ -88,8 +88,9 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
             sb.Append("</head>\n<body>\n<div class=\"wrap\">\n");
 
             AppendHero(sb, data);
-            AppendToc(sb);
+            AppendToc(sb, data);
             AppendHardware(sb, data);
+            AppendBattery(sb, data);
             AppendDevices(sb, data);
             AppendDrivers(sb, data);
             AppendSmart(sb, data);
@@ -163,10 +164,12 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         sb.Append("</header>\n");
     }
 
-    private static void AppendToc(StringBuilder sb)
+    private static void AppendToc(StringBuilder sb, ReportData data)
     {
         sb.Append("<nav class=\"toc\">");
         sb.Append("<a href=\"#hardware\">Hardware</a>");
+        if (data?.Hardware?.BatteryInfo?.Present == true)
+            sb.Append("<a href=\"#battery\">Батарея</a>");
         sb.Append("<a href=\"#devices\">Устройства (PnP)</a>");
         sb.Append("<a href=\"#drivers\">Драйверы</a>");
         sb.Append("<a href=\"#smart\">SMART</a>");
@@ -198,11 +201,71 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         Row(sb, "CPU cores / threads", cpuSpecs);
         Row(sb, "Memory total", hw.RamTotalGb > 0 ? FormatNumber(hw.RamTotalGb) + " GB" : "");
         Row(sb, "Memory modules", hw.RamModules);
+        if (!string.IsNullOrWhiteSpace(hw.RamSummary))
+            Row(sb, "Memory summary", hw.RamSummary);
         Row(sb, "Disks", hw.Disks);
         Row(sb, "Graphics", hw.Gpus);
         Row(sb, "Operating system", os);
 
+        sb.Append("</table>\n");
+        AppendRamModules(sb, hw);
+        sb.Append("</section>\n");
+    }
+
+    private static void AppendRamModules(StringBuilder sb, HardwareInfo hw)
+    {
+        var list = hw.RamModuleList;
+        if (list == null || list.Count == 0) return;
+
+        sb.Append("<h3>Модули памяти</h3>\n");
+        sb.Append("<table>\n<thead><tr>");
+        sb.Append("<th>Слот</th><th>Банк</th><th class=\"num\">ГБ</th>");
+        sb.Append("<th class=\"num\">Заявл., МГц</th><th class=\"num\">Рабочая, МГц</th>");
+        sb.Append("<th>Тип</th><th>Производитель</th><th>PartNumber</th><th>Серийный №</th>");
+        sb.Append("</tr></thead>\n<tbody>\n");
+
+        foreach (var m in list)
+        {
+            if (m == null) continue;
+            sb.Append("<tr>");
+            sb.Append("<td>").Append(E(m.DeviceLocator)).Append("</td>");
+            sb.Append("<td>").Append(E(string.IsNullOrWhiteSpace(m.BankLabel) ? "\u2014" : m.BankLabel)).Append("</td>");
+            sb.Append("<td class=\"num\">").Append(E(m.CapacityGb > 0 ? FormatNumber(m.CapacityGb) : "\u2014")).Append("</td>");
+            sb.Append("<td class=\"num\">").Append(E(m.Speed > 0 ? m.Speed.ToString(Inv) : "\u2014")).Append("</td>");
+            sb.Append("<td class=\"num\">").Append(E(m.ConfiguredClockSpeed > 0 ? m.ConfiguredClockSpeed.ToString(Inv) : "\u2014")).Append("</td>");
+            sb.Append("<td>").Append(E(string.IsNullOrWhiteSpace(m.MemoryType) ? "\u2014" : m.MemoryType)).Append("</td>");
+            sb.Append("<td>").Append(E(string.IsNullOrWhiteSpace(m.Manufacturer) ? "\u2014" : m.Manufacturer)).Append("</td>");
+            sb.Append("<td class=\"mono\">").Append(E(string.IsNullOrWhiteSpace(m.PartNumber) ? "\u2014" : m.PartNumber)).Append("</td>");
+            sb.Append("<td class=\"mono\">").Append(E(string.IsNullOrWhiteSpace(m.SerialNumber) ? "\u2014" : m.SerialNumber)).Append("</td>");
+            sb.Append("</tr>\n");
+        }
+
+        sb.Append("</tbody>\n</table>\n");
+        sb.Append("<p class=\"muted\">").Append(E(BatteryMemoryParser.TimingsUnavailable)).Append("</p>\n");
+    }
+
+    private static void AppendBattery(StringBuilder sb, ReportData data)
+    {
+        var b = data?.Hardware?.BatteryInfo;
+        if (b == null || !b.Present) return;
+
+        sb.Append("<section class=\"card\" id=\"battery\">\n<h2>Батарея</h2>\n<table class=\"kv\">\n");
+        Row(sb, "Модель", b.Name);
+        Row(sb, "Производитель", b.Manufacturer);
+        Row(sb, "Заряд", b.ChargePct.HasValue ? FormatNumber(b.ChargePct.Value) + " %" : "");
+        Row(sb, "Износ", b.WearPct.HasValue ? FormatNumber(b.WearPct.Value) + " %" : "");
+        Row(sb, "Остаточная ёмкость", b.HealthPct.HasValue ? FormatNumber(b.HealthPct.Value) + " %" : "");
+        Row(sb, "Статус", b.Status);
+        Row(sb, "Проектная ёмкость", FormatCapacity(b.DesignCapacity));
+        Row(sb, "Полная ёмкость", FormatCapacity(b.FullChargeCapacity));
+        Row(sb, "Напряжение", b.Voltage.HasValue ? FormatNumber(b.Voltage.Value) + " В" : "");
         sb.Append("</table>\n</section>\n");
+    }
+
+    private static string FormatCapacity(long mWh)
+    {
+        if (mWh <= 0) return "";
+        return mWh.ToString(Inv) + " мВт·ч (" + FormatNumber(mWh / 1000.0) + " Вт·ч)";
     }
 
     private static void AppendDevices(StringBuilder sb, ReportData data)

@@ -45,13 +45,13 @@ internal static class StressCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
-        map.RejectUnknown("kind", "seconds", "threads", "max-temp", "instr", "json");
+        map.RejectUnknown("kind", "seconds", "threads", "max-temp", "instr", "json", "mode", "load");
         map.ExpectFlag("json");
 
         var kindText = map.GetString("kind") ?? "cpu";
         if (!TryParseKind(kindText, out var kind))
         {
-            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | gpucompute | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | gpuvariable | gpuadaptive | all)");
+            map.Errors.Add($"параметр '--kind': неизвестный вид '{kindText}' (допустимо: cpu | cpurem | memory | gpu | gpucompute | gpud3d11 | vram | disk | power | network | integer | cache | linpack | diskread | diskwrite | diskrandom | diskmix | gpuvariable | gpuadaptive | all)");
         }
 
         var seconds = map.GetDouble("seconds", 0.5, 86400) ?? 60;
@@ -68,6 +68,26 @@ internal static class StressCommand
                 {
                     map.Errors.Add($"параметр '--instr': неизвестный набор '{raw}' (допустимо: auto | sse2 | avx | avx2 | fma)");
                 }
+            }
+        }
+
+        StressMode mode = StressMode.Normal;
+        if (map.Has("mode"))
+        {
+            var raw = map.GetString("mode");
+            if (raw != null && !StressModeParser.TryParse(raw, out mode))
+            {
+                map.Errors.Add($"параметр '--mode': неизвестный режим '{raw}' (допустимо: normal | extreme)");
+            }
+        }
+
+        StressLoadType loadType = StressLoadType.Steady;
+        if (map.Has("load"))
+        {
+            var raw = map.GetString("load");
+            if (raw != null && !StressLoadTypeParser.TryParse(raw, out loadType))
+            {
+                map.Errors.Add($"параметр '--load': неизвестный тип нагрузки '{raw}' (допустимо: steady | variable)");
             }
         }
 
@@ -88,6 +108,8 @@ internal static class StressCommand
             Kind = kind,
             Duration = TimeSpan.FromSeconds(seconds),
             InstructionSet = instr,
+            Mode = mode,
+            LoadType = loadType,
         };
         if (threads.HasValue)
         {
@@ -119,7 +141,8 @@ internal static class StressCommand
                 Console.WriteLine("AIO-ST stress: " + DescribeKind(config.Kind) + ", " + seconds.ToString("0.###", CultureInfo.InvariantCulture) + " с, потоки: " +
                                   (config.Threads > 0 ? config.Threads.ToString(CultureInfo.InvariantCulture) : "авто (" + Environment.ProcessorCount + ")") +
                                   ", макс. температура: " + (config.MaxTemperatureC > 0 ? config.MaxTemperatureC.ToString("0.#", CultureInfo.InvariantCulture) + "°C" : "без лимита") +
-                                  ", набор инструкций: " + config.InstructionSet);
+                                  ", набор инструкций: " + config.InstructionSet +
+                                  ", режим: " + config.Mode + ", нагрузка: " + config.LoadType);
                 Console.WriteLine("Ctrl+C — досрочная остановка.");
             }
 
@@ -233,6 +256,8 @@ internal static class StressCommand
                     InstructionSet = baseConfig.InstructionSet,
                     Threads = baseConfig.Threads,
                     MaxTemperatureC = baseConfig.MaxTemperatureC,
+                    Mode = baseConfig.Mode,
+                    LoadType = baseConfig.LoadType,
                 };
 
                 if (!json)
@@ -349,7 +374,10 @@ internal static class StressCommand
         StressKind.GpuAdaptive => "GPU Adaptive (цель ~60 FPS)",
         StressKind.DiskRead => "диск (чтение)",
         StressKind.DiskWrite => "диск (запись)",
+        StressKind.DiskRandom => "диск: random 4K (запись + чтение + сверка)",
+        StressKind.DiskMix => "диск: random 4K mix (50/50 чтение/запись)",
         StressKind.GpuCompute => "GPU Compute (вычислительный шейдер OpenGL 4.3)",
+        StressKind.GpuD3D11 => "GPU Compute (Direct3D 11 compute shader)",
         StressKind.All => "всё сразу (CPU → RAM → GPU → диск)",
         _ => kind.ToString(),
     };
@@ -370,6 +398,8 @@ internal static class StressCommand
             ["throughputUnit"] = result.ThroughputUnit ?? "",
             ["samples"] = result.Samples != null ? result.Samples.Count : 0,
             ["stoppedByTemperature"] = result.StoppedByTemperature,
+            ["stressMode"] = result.Mode.ToString(),
+            ["loadType"] = result.LoadType.ToString(),
             ["summary"] = result.Summary ?? "",
         };
     }
@@ -379,6 +409,7 @@ internal static class StressCommand
         Console.WriteLine();
         Console.WriteLine("--- Результат ---");
         Console.WriteLine("Вид:                    " + result.Kind);
+        Console.WriteLine("Режим:                  " + result.Mode + " / нагрузка " + result.LoadType);
         Console.WriteLine("Длительность:           " + result.Duration.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture));
         Console.WriteLine("Ошибки:                 " + result.Errors.ToString(CultureInfo.InvariantCulture));
         Console.WriteLine("Температура (min/avg/max): " +

@@ -44,6 +44,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
             AppendHeader(sb, data);
             AppendAiInstructions(sb);
             AppendSystem(sb, data);
+            AppendBatteryMd(sb, data);
             AppendDevices(sb, data);
             AppendDrivers(sb, data);
             AppendSmart(sb, data);
@@ -217,6 +218,31 @@ public sealed class AiReportBuilder : IAiReportBuilder
                 }
             }
 
+            var ramModules = new List<object>();
+            if (hw.RamModuleList != null)
+            {
+                foreach (var m in hw.RamModuleList)
+                {
+                    if (m == null) continue;
+                    ramModules.Add(new
+                    {
+                        DeviceLocator = m.DeviceLocator ?? "",
+                        BankLabel = m.BankLabel ?? "",
+                        CapacityGb = m.CapacityGb,
+                        Speed = m.Speed,
+                        ConfiguredClockSpeed = m.ConfiguredClockSpeed,
+                        Manufacturer = m.Manufacturer ?? "",
+                        PartNumber = m.PartNumber ?? "",
+                        SerialNumber = m.SerialNumber ?? "",
+                        SmbiosMemoryType = m.SmbiosMemoryType,
+                        MemoryType = m.MemoryType ?? "",
+                        Timings = m.Timings ?? "",
+                    });
+                }
+            }
+
+            var battery = hw.BatteryInfo ?? new BatteryInfo();
+
             var root = new
             {
                 Generated = data.Generated == default ? DateTime.Now : data.Generated,
@@ -232,6 +258,22 @@ public sealed class AiReportBuilder : IAiReportBuilder
                     CpuThreads = hw.CpuThreads,
                     RamTotalGb = hw.RamTotalGb,
                     RamModules = hw.RamModules ?? "",
+                    RamSummary = hw.RamSummary ?? "",
+                    RamModulesList = ramModules,
+                    Battery = new
+                    {
+                        Present = battery.Present,
+                        Name = battery.Name ?? "",
+                        Manufacturer = battery.Manufacturer ?? "",
+                        ChargePct = battery.ChargePct,
+                        HealthPct = battery.HealthPct,
+                        WearPct = battery.WearPct,
+                        Status = battery.Status ?? "",
+                        StatusCode = battery.StatusCode,
+                        DesignCapacity = battery.DesignCapacity,
+                        FullChargeCapacity = battery.FullChargeCapacity,
+                        Voltage = battery.Voltage,
+                    },
                     Disks = hw.Disks ?? "",
                     Gpus = hw.Gpus ?? "",
                     OsCaption = hw.OsCaption ?? "",
@@ -346,9 +388,65 @@ public sealed class AiReportBuilder : IAiReportBuilder
         MdRow(sb, "BIOS", bios);
         MdRow(sb, "CPU", cpu);
         MdRow(sb, "ОЗУ", ramLine);
+        if (!string.IsNullOrWhiteSpace(hw.RamSummary))
+            MdRow(sb, "ОЗУ (сводка)", hw.RamSummary);
         MdRow(sb, "Диски", hw.Disks);
         MdRow(sb, "Видео", hw.Gpus);
         sb.Append('\n');
+
+        AppendRamModulesMd(sb, hw);
+    }
+
+    private static void AppendRamModulesMd(StringBuilder sb, HardwareInfo hw)
+    {
+        var list = hw.RamModuleList;
+        if (list == null || list.Count == 0) return;
+
+        sb.Append("### Модули памяти\n\n");
+        sb.Append("| Слот | Банк | ГБ | Заявл., МГц | Рабочая, МГц | Тип | Производитель | PartNumber | Серийный № |\n");
+        sb.Append("|---|---|---:|---:|---:|---|---|---|---|\n");
+        foreach (var m in list)
+        {
+            if (m == null) continue;
+            sb.Append("| ").Append(Cell(m.DeviceLocator))
+              .Append(" | ").Append(Cell(string.IsNullOrWhiteSpace(m.BankLabel) ? "—" : m.BankLabel))
+              .Append(" | ").Append(Cell(m.CapacityGb > 0 ? FormatNumber(m.CapacityGb) : "—"))
+              .Append(" | ").Append(Cell(m.Speed > 0 ? m.Speed.ToString(Inv) : "—"))
+              .Append(" | ").Append(Cell(m.ConfiguredClockSpeed > 0 ? m.ConfiguredClockSpeed.ToString(Inv) : "—"))
+              .Append(" | ").Append(Cell(string.IsNullOrWhiteSpace(m.MemoryType) ? "—" : m.MemoryType))
+              .Append(" | ").Append(Cell(string.IsNullOrWhiteSpace(m.Manufacturer) ? "—" : m.Manufacturer))
+              .Append(" | ").Append(Cell(string.IsNullOrWhiteSpace(m.PartNumber) ? "—" : m.PartNumber))
+              .Append(" | ").Append(Cell(string.IsNullOrWhiteSpace(m.SerialNumber) ? "—" : m.SerialNumber))
+              .Append(" |\n");
+        }
+        sb.Append('\n');
+        sb.Append(Esc(BatteryMemoryParser.TimingsUnavailable)).Append(".\n\n");
+    }
+
+    private static void AppendBatteryMd(StringBuilder sb, ReportData data)
+    {
+        var b = data?.Hardware?.BatteryInfo;
+        if (b == null || !b.Present) return;
+
+        sb.Append("## Батарея\n\n");
+        sb.Append("| Параметр | Значение |\n");
+        sb.Append("|---|---|\n");
+        MdRow(sb, "Модель", b.Name);
+        MdRow(sb, "Производитель", b.Manufacturer);
+        MdRow(sb, "Заряд", b.ChargePct.HasValue ? FormatNumber(b.ChargePct.Value) + " %" : "");
+        MdRow(sb, "Износ", b.WearPct.HasValue ? FormatNumber(b.WearPct.Value) + " %" : "");
+        MdRow(sb, "Остаточная ёмкость", b.HealthPct.HasValue ? FormatNumber(b.HealthPct.Value) + " %" : "");
+        MdRow(sb, "Статус", b.Status);
+        MdRow(sb, "Проектная ёмкость", FormatCapacityMd(b.DesignCapacity));
+        MdRow(sb, "Полная ёмкость", FormatCapacityMd(b.FullChargeCapacity));
+        MdRow(sb, "Напряжение", b.Voltage.HasValue ? FormatNumber(b.Voltage.Value) + " В" : "");
+        sb.Append('\n');
+    }
+
+    private static string FormatCapacityMd(long mWh)
+    {
+        if (mWh <= 0) return "";
+        return mWh.ToString(Inv) + " мВт·ч (" + FormatNumber(mWh / 1000.0) + " Вт·ч)";
     }
 
     private static void AppendDevices(StringBuilder sb, ReportData data)

@@ -30,6 +30,7 @@ public sealed class HardwareCollector : IHardwareCollector
         CollectOs(info);
         CollectPnp(info);
         CollectDrivers(info);
+        CollectBattery(info);
 
         return info;
     }
@@ -90,30 +91,23 @@ public sealed class HardwareCollector : IHardwareCollector
         double totalGb = 0;
         try
         {
-            var sb = new StringBuilder();
+            var modules = new List<RamModuleInfo>();
             int index = 0;
-            foreach (var row in Query("SELECT DeviceLocator, Capacity, Manufacturer, Speed FROM Win32_PhysicalMemory"))
+            foreach (var row in Query(
+                "SELECT DeviceLocator, BankLabel, Capacity, Speed, ConfiguredClockSpeed, Manufacturer, PartNumber, SerialNumber, SMBIOSMemoryType FROM Win32_PhysicalMemory"))
             {
-                long capacity = (long)Num(row, "Capacity");
-                double gb = capacity / 1073741824.0;
-                totalGb += gb;
-
-                var bank = Str(row, "DeviceLocator");
-                if (bank.Length == 0) bank = "BANK" + index;
-
-                var manufacturer = Str(row, "Manufacturer");
-                long speed = (long)Num(row, "Speed");
-
-                var part = new StringBuilder();
-                part.Append(bank).Append(": ").Append(FormatGb(gb)).Append(" GB");
-                if (manufacturer.Length > 0) part.Append(' ').Append(manufacturer);
-                if (speed > 0) part.Append(' ').Append(speed.ToString(CultureInfo.InvariantCulture));
-
-                if (sb.Length > 0) sb.Append("; ");
-                sb.Append(part);
+                var module = BatteryMemoryParser.ParseRamModule(row, index);
+                modules.Add(module);
+                totalGb += module.CapacityGb;
                 index++;
             }
-            info.RamModules = sb.ToString();
+
+            if (modules.Count > 0)
+            {
+                info.RamModuleList = modules;
+                info.RamModules = BatteryMemoryParser.FormatRamModules(modules);
+                info.RamSummary = BatteryMemoryParser.FormatRamSummary(modules);
+            }
         }
         catch (Exception ex) { Warn("Win32_PhysicalMemory", ex); }
 
@@ -133,6 +127,39 @@ public sealed class HardwareCollector : IHardwareCollector
         }
 
         info.RamTotalGb = Math.Round(totalGb, 2);
+    }
+
+    private static void CollectBattery(HardwareInfo info)
+    {
+        Dictionary<string, object?>? battery = null;
+        Dictionary<string, object?>? portable = null;
+
+        try
+        {
+            foreach (var row in Query("SELECT Name, DeviceID, EstimatedChargeRemaining, BatteryStatus, DesignVoltage FROM Win32_Battery"))
+            {
+                battery = row;
+                break;
+            }
+        }
+        catch (Exception ex) { Warn("Win32_Battery", ex); }
+
+        try
+        {
+            foreach (var row in Query("SELECT DesignCapacity, FullChargeCapacity, Manufacturer, Name, DeviceID FROM Win32_PortableBattery"))
+            {
+                portable = row;
+                break;
+            }
+        }
+        catch (Exception ex) { Warn("Win32_PortableBattery", ex); }
+
+        try { info.BatteryInfo = BatteryMemoryParser.ParseBattery(battery, portable); }
+        catch (Exception ex)
+        {
+            Warn("Battery", ex);
+            info.BatteryInfo = new BatteryInfo();
+        }
     }
 
     private static void CollectDisks(HardwareInfo info)
