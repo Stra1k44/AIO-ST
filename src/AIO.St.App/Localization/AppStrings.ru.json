@@ -278,5 +278,15 @@
   "stress_throttling_events_5": "{0} событий",
   "stress_throttling_kind_frequency": "частотный",
   "stress_throttling_kind_temperature": "температурный",
-  "stress_throttling_kind_general": "общий"
+  "stress_throttling_kind_general": "общий",
+  "stress_throttling_badge": "Троттлинг: {0}",
+  "stress_throttle_toast_title": "AIO-ST: троттлинг",
+  "stress_throttle_log_fmt": "Троттлинг ({0}): {1}",
+  "osd_graph_on": "С графиком",
+  "osd_graph_off": "Без графика",
+  "osd_graph_unit_temp": "темп., °C",
+  "osd_graph_unit_load": "нагрузка, %",
+  "osd_graph_window_left": "−60 с",
+  "osd_graph_now": "сейчас",
+  "osd_empty_dash": "—"
 }

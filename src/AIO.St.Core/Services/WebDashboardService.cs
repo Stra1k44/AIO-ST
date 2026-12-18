@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -118,6 +119,19 @@ public sealed class WebDashboardService : IDisposable
 {
     /// <summary>Samples kept per sensor (ring buffer).</summary>
     public const int MaxHistoryPoints = 600;
+
+    /// <summary>PWA manifest path.</summary>
+    public const string ManifestPath = "/manifest.webmanifest";
+
+    /// <summary>Service worker script path.</summary>
+    public const string ServiceWorkerPath = "/sw.js";
+
+    /// <summary>PWA icon paths (192x192 and 512x512 PNG).</summary>
+    public const string Icon192Path = "/icon-192.png";
+    public const string Icon512Path = "/icon-512.png";
+
+    /// <summary>Theme/background colour used by the manifest, meta tag and icon.</summary>
+    public const string ThemeColor = "#101418";
 
     /// <summary>Minimum interval between automatic samples triggered by HTTP requests.</summary>
     private const int SampleThrottleMs = 900;
@@ -347,8 +361,16 @@ public sealed class WebDashboardService : IDisposable
             if (!WebDashboardAuth.IsAuthorized(path, query, token, cookie))
             {
                 ctx.Response.StatusCode = 403;
-                await WriteAsync(ctx.Response, "text/plain; charset=utf-8",
-                    "403 Forbidden: требуется ключ доступа (key=...)\n").ConfigureAwait(false);
+                if (path == "/" || path == "/index.html")
+                {
+                    // PWA start_url "/" has no ?key= — show a key entry page instead of plain text
+                    await WriteAsync(ctx.Response, "text/html; charset=utf-8", LoginPage).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteAsync(ctx.Response, "text/plain; charset=utf-8",
+                        "403 Forbidden: требуется ключ доступа (key=...)\n").ConfigureAwait(false);
+                }
                 return;
             }
 
@@ -375,9 +397,39 @@ public sealed class WebDashboardService : IDisposable
                 return;
             }
 
-            if (path == "/" || path == "/index.html")
+            if (path == "/")
             {
                 await WriteAsync(ctx.Response, "text/html; charset=utf-8", Page).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == "/index.html")
+            {
+                await WriteAsync(ctx.Response, "text/html; charset=utf-8", Page).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == ManifestPath)
+            {
+                await WriteAsync(ctx.Response, "application/manifest+json; charset=utf-8", ManifestJson).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == ServiceWorkerPath)
+            {
+                await WriteAsync(ctx.Response, "application/javascript; charset=utf-8", ServiceWorkerJs).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == Icon192Path || path == "/favicon.ico")
+            {
+                await WriteBytesAsync(ctx.Response, "image/png", GetIconPng(192), cacheable: true).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == Icon512Path)
+            {
+                await WriteBytesAsync(ctx.Response, "image/png", GetIconPng(512), cacheable: true).ConfigureAwait(false);
                 return;
             }
 
@@ -571,14 +623,337 @@ public sealed class WebDashboardService : IDisposable
             .ToList();
     }
 
-    private static async Task WriteAsync(HttpListenerResponse response, string contentType, string body)
+    private static Task WriteAsync(HttpListenerResponse response, string contentType, string body) =>
+        WriteBytesAsync(response, contentType, Encoding.UTF8.GetBytes(body));
+
+    private static async Task WriteBytesAsync(HttpListenerResponse response, string contentType, byte[] body, bool cacheable = false)
     {
-        var bytes = Encoding.UTF8.GetBytes(body);
         response.ContentType = contentType;
-        response.ContentLength64 = bytes.Length;
-        response.Headers["Cache-Control"] = "no-store";
-        await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        response.ContentLength64 = body.Length;
+        response.Headers["Cache-Control"] = cacheable ? "public, max-age=86400" : "no-store";
+        await response.OutputStream.WriteAsync(body).ConfigureAwait(false);
         response.OutputStream.Close();
+    }
+
+    // ---------- PWA assets ----------
+
+    private const string ManifestJson = """
+{
+  "name": "AIO-ST",
+  "short_name": "AIO-ST",
+  "description": "Мониторинг датчиков AIO-ST",
+  "lang": "ru",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101418",
+  "theme_color": "#101418",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
+""";
+
+    private const string ServiceWorkerJs = """
+/* AIO-ST service worker: offline shell cache, network-first API, offline stub */
+const CACHE_NAME = 'aiost-pwa-v1';
+const SHELL_KEY = '/';
+const MANIFEST_URL = '/manifest.webmanifest';
+const ICON_192 = '/icon-192.png';
+const ICON_512 = '/icon-512.png';
+const OFFLINE_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+  '<meta name="theme-color" content="#101418">' +
+  '<title>AIO-ST — нет сети</title>' +
+  '<style>body{margin:0;background:#101418;color:#e6e8ec;font-family:"Segoe UI",Arial,sans-serif;' +
+  'display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}' +
+  'div{padding:24px}h1{font-size:18px;margin:0 0 8px}p{color:#8b95a7;font-size:13px;margin:0 0 16px}' +
+  'button{background:#2a4a80;color:#e6e8ec;border:1px solid #4f8cff;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}' +
+  '</style></head><body><div><h1>AIO-ST — нет сети</h1>' +
+  '<p>Сервер мониторинга недоступен. Проверьте Wi-Fi и попробуйте снова.</p>' +
+  '<button onclick="location.reload()">Обновить</button></div></body></html>';
+const OFFLINE_JSON = JSON.stringify({ offline: true, error: 'offline', sensors: [], count: 0 });
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return Promise.all([
+        cache.add(new Request(SHELL_KEY, { cache: 'reload' })).catch(function () {}),
+        cache.add(new Request(MANIFEST_URL, { cache: 'reload' })).catch(function () {}),
+        cache.add(new Request(ICON_192, { cache: 'reload' })).catch(function () {}),
+        cache.add(new Request(ICON_512, { cache: 'reload' })).catch(function () {})
+      ]);
+    }).then(function () { return self.skipWaiting(); })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k !== CACHE_NAME; })
+        .map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.clients.claim(); })
+  );
+});
+
+function isNavigation(request) {
+  return request.mode === 'navigate' ||
+    (request.method === 'GET' && request.headers.get('accept') &&
+     request.headers.get('accept').indexOf('text/html') >= 0);
+}
+
+self.addEventListener('fetch', function (event) {
+  var request = event.request;
+  if (request.method !== 'GET') return;
+  var url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // API: network-first, offline JSON stub on failure
+  if (url.pathname.indexOf('/api/') === 0) {
+    event.respondWith(
+      fetch(request).catch(function () {
+        return new Response(OFFLINE_JSON, {
+          status: 503,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+        });
+      })
+    );
+    return;
+  }
+
+  // Shell HTML: network-first (keeps 403 key prompt intact), cache successful page, offline fallback
+  if (isNavigation(request) || url.pathname === SHELL_KEY || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request).then(function (response) {
+        if (response && response.ok) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(SHELL_KEY, copy); })
+            .catch(function () {});
+        }
+        return response;
+      }).catch(function () {
+        return caches.match(SHELL_KEY).then(function (cached) {
+          return cached || new Response(OFFLINE_HTML, {
+            status: 503,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        });
+      })
+    );
+    return;
+  }
+
+  // Manifest / icons / other static assets: cache-first with network fill
+  event.respondWith(
+    caches.match(request).then(function (cached) {
+      if (cached) return cached;
+      return fetch(request).then(function (response) {
+        if (response && response.ok) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(request, copy); })
+            .catch(function () {});
+        }
+        return response;
+      }).catch(function () {
+        return new Response('', { status: 504, statusText: 'Offline' });
+      });
+    })
+  );
+});
+""";
+
+    private const string LoginPage = """
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AIO-ST">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<title>AIO-ST — вход</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #101418; color: #e6e8ec; font-family: 'Segoe UI', Arial, sans-serif;
+         display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 16px; }
+  .box { width: 100%; max-width: 340px; background: #181d25; border: 1px solid #2a313d; border-radius: 12px; padding: 20px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  h1 b { color: #4f8cff; }
+  p { color: #8b95a7; font-size: 13px; margin: 0 0 14px; }
+  input { width: 100%; background: #101418; border: 1px solid #2a313d; color: #e6e8ec; border-radius: 8px;
+          padding: 9px 10px; font-size: 15px; margin-bottom: 10px; }
+  input:focus { outline: none; border-color: #4f8cff; }
+  button { width: 100%; background: #2a4a80; color: #e6e8ec; border: 1px solid #4f8cff; border-radius: 8px;
+           padding: 9px 12px; font-size: 15px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>AIO<b>·</b>ST</h1>
+  <p>Введите ключ доступа к дашборду</p>
+  <form method="get" action="/">
+    <input type="password" name="key" id="key" placeholder="Ключ доступа" autocomplete="off" autofocus>
+    <button type="submit">Войти</button>
+  </form>
+</div>
+</body>
+</html>
+""";
+
+    private static readonly Dictionary<int, byte[]> IconCache = new();
+    private static readonly object IconLock = new();
+
+    /// <summary>Simple PNG icon (dark background + blue sensor curve), cached per size.</summary>
+    public static byte[] GetIconPng(int size)
+    {
+        if (size <= 0) size = 192;
+        lock (IconLock)
+        {
+            if (IconCache.TryGetValue(size, out var cached)) return cached;
+            var bytes = BuildIconPng(size);
+            IconCache[size] = bytes;
+            return bytes;
+        }
+    }
+
+    private static byte[] BuildIconPng(int size)
+    {
+        // 4-byte RGBA pixels, filter byte 0 per scanline
+        var raw = new byte[size * (1 + size * 4)];
+        var pts = new[] { (X: 0.14, Y: 0.64), (X: 0.34, Y: 0.40), (X: 0.50, Y: 0.58), (X: 0.66, Y: 0.30), (X: 0.86, Y: 0.48) };
+        var half = Math.Max(1.5, size * 0.024);
+        var dotR = Math.Max(2.0, size * 0.04);
+        for (var y = 0; y < size; y++)
+        {
+            var row = y * (1 + size * 4);
+            raw[row] = 0;
+            for (var x = 0; x < size; x++)
+            {
+                var nx = (x + 0.5) / size;
+                var ny = (y + 0.5) / size;
+                double r = 16, g = 20, b = 24; // #101418
+                // faint frame
+                var frame = Math.Min(Math.Min(nx, 1 - nx), Math.Min(ny, 1 - ny));
+                if (frame < 0.035)
+                {
+                    r = 42; g = 49; b = 61; // #2a313d
+                }
+                var dmin = double.MaxValue;
+                for (var i = 0; i < pts.Length - 1; i++)
+                {
+                    var d = DistToSegment(nx, ny, pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y) * size;
+                    if (d < dmin) dmin = d;
+                }
+                var endDx = (nx - pts[^1].X) * size;
+                var endDy = (ny - pts[^1].Y) * size;
+                var endD = Math.Sqrt(endDx * endDx + endDy * endDy);
+                var cover = 0.0;
+                if (dmin <= half) cover = 1.0;
+                else if (dmin <= half + 1.0) cover = half + 1.0 - dmin;
+                if (endD <= dotR) cover = 1.0;
+                else if (endD <= dotR + 1.0) cover = Math.Max(cover, dotR + 1.0 - endD);
+                if (cover > 0)
+                {
+                    if (cover > 1) cover = 1;
+                    r = r + (79 - r) * cover;   // #4f8cff
+                    g = g + (140 - g) * cover;
+                    b = b + (255 - b) * cover;
+                }
+                var idx = row + 1 + x * 4;
+                raw[idx] = (byte)Math.Clamp(Math.Round(r), 0, 255);
+                raw[idx + 1] = (byte)Math.Clamp(Math.Round(g), 0, 255);
+                raw[idx + 2] = (byte)Math.Clamp(Math.Round(b), 0, 255);
+                raw[idx + 3] = 255;
+            }
+        }
+        return EncodePng(size, size, raw);
+    }
+
+    private static double DistToSegment(double px, double py, double ax, double ay, double bx, double by)
+    {
+        var dx = bx - ax;
+        var dy = by - ay;
+        var len2 = dx * dx + dy * dy;
+        var t = len2 <= 1e-12 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        var qx = ax + t * dx;
+        var qy = ay + t * dy;
+        var ex = px - qx;
+        var ey = py - qy;
+        return Math.Sqrt(ex * ex + ey * ey);
+    }
+
+    private static byte[] EncodePng(int width, int height, byte[] raw)
+    {
+        using var ms = new MemoryStream();
+        ms.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, 0, 8);
+        var ihdr = new byte[13];
+        WriteBe32(ihdr, 0, width);
+        WriteBe32(ihdr, 4, height);
+        ihdr[8] = 8; // bit depth
+        ihdr[9] = 6; // RGBA
+        WriteChunk(ms, "IHDR", ihdr);
+        byte[] compressed;
+        using (var cm = new MemoryStream())
+        {
+            using (var z = new ZLibStream(cm, CompressionLevel.Optimal, leaveOpen: true))
+                z.Write(raw, 0, raw.Length);
+            compressed = cm.ToArray();
+        }
+        WriteChunk(ms, "IDAT", compressed);
+        WriteChunk(ms, "IEND", Array.Empty<byte>());
+        return ms.ToArray();
+    }
+
+    private static void WriteChunk(Stream stream, string type, byte[] data)
+    {
+        var len = new byte[4];
+        WriteBe32(len, 0, data.Length);
+        stream.Write(len, 0, 4);
+        var typeBytes = Encoding.ASCII.GetBytes(type);
+        stream.Write(typeBytes, 0, 4);
+        stream.Write(data, 0, data.Length);
+        var crc = new byte[4];
+        WriteBe32(crc, 0, unchecked((int)Crc32(typeBytes, data)));
+        stream.Write(crc, 0, 4);
+    }
+
+    private static void WriteBe32(byte[] buf, int offset, int value)
+    {
+        buf[offset] = (byte)(value >> 24);
+        buf[offset + 1] = (byte)(value >> 16);
+        buf[offset + 2] = (byte)(value >> 8);
+        buf[offset + 3] = (byte)value;
+    }
+
+    private static uint Crc32(byte[] first, byte[] second)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var x in first) crc = CrcTable[(crc ^ x) & 0xFF] ^ (crc >> 8);
+        foreach (var x in second) crc = CrcTable[(crc ^ x) & 0xFF] ^ (crc >> 8);
+        return ~crc;
+    }
+
+    private static readonly uint[] CrcTable = BuildCrcTable();
+
+    private static uint[] BuildCrcTable()
+    {
+        var table = new uint[256];
+        for (uint n = 0; n < 256; n++)
+        {
+            var c = n;
+            for (var k = 0; k < 8; k++)
+                c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[n] = c;
+        }
+        return table;
     }
 
     private const string Page = """
@@ -586,12 +961,20 @@ public sealed class WebDashboardService : IDisposable
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AIO-ST">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <title>AIO-ST — мониторинг</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #14171c; color: #e6e8ec; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { margin: 0; background: #101418; color: #e6e8ec; font-family: 'Segoe UI', Arial, sans-serif; padding-bottom: env(safe-area-inset-bottom); }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 12px; }
   h1 { font-size: 18px; margin: 0; }
   h1 b { color: #4f8cff; }
@@ -605,7 +988,7 @@ public sealed class WebDashboardService : IDisposable
   button.primary { background: #2a4a80; border-color: #4f8cff; }
   button:disabled { opacity: .45; cursor: default; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: #8b95a7; font-weight: 500; padding: 6px 8px; border-bottom: 1px solid #2a313d; position: sticky; top: 0; background: #14171c; }
+  th { text-align: left; color: #8b95a7; font-weight: 500; padding: 6px 8px; border-bottom: 1px solid #2a313d; position: sticky; top: 0; background: #101418; }
   td { padding: 5px 8px; border-bottom: 1px solid #1c212a; }
   td.v { text-align: right; font-variant-numeric: tabular-nums; }
   td.u { color: #8b95a7; }
@@ -617,13 +1000,23 @@ public sealed class WebDashboardService : IDisposable
   #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 10px; }
   .card { background: #181d25; border: 1px solid #2a313d; border-radius: 10px; padding: 10px; min-width: 0; overflow: hidden; }
   .card.single { grid-column: 1 / -1; }
-  .card .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .card .name { font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card .name { font-size: 14px; font-weight: 600; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .drag { width: 22px; height: 22px; font-size: 15px; }
   .card .val { font-size: 16px; font-weight: 600; color: #4f8cff; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .card .sub { color: #8b95a7; font-size: 12px; margin: 2px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   canvas { display: block; width: 100%; height: 200px; }
   .card.single canvas { height: 300px; }
   .empty { color: #8b95a7; text-align: center; padding: 40px 10px; }
+  .dragcell { width: 1%; padding-right: 0; }
+  .drag { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+          border-radius: 6px; color: #8b95a7; cursor: grab; touch-action: none; user-select: none;
+          -webkit-user-select: none; -webkit-touch-callout: none; font-size: 17px; line-height: 1; flex: none; }
+  .drag:hover { color: #e6e8ec; background: #1d222b; }
+  .drag:active { cursor: grabbing; }
+  tr.dragging { opacity: .55; }
+  tr.dragging td { background: #1d222b; border-bottom-color: #4f8cff; }
+  .card.dragging { opacity: .55; border-color: #4f8cff; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -638,9 +1031,10 @@ public sealed class WebDashboardService : IDisposable
     <div class="bar">
       <input id="q" placeholder="Поиск датчика…">
       <button id="openCharts" class="primary" disabled>Графики (<span id="selCount">0</span>)</button>
+      <button id="resetOrder" title="Вернуть исходный порядок датчиков">Сбросить порядок</button>
     </div>
     <table>
-      <thead><tr><th></th><th>Оборудование</th><th>Датчик</th><th style="text-align:right">Значение</th><th>Ед.</th><th></th></tr></thead>
+      <thead><tr><th></th><th></th><th>Оборудование</th><th>Датчик</th><th style="text-align:right">Значение</th><th>Ед.</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <div id="listEmpty" class="empty hidden">Нет датчиков</div>
@@ -659,6 +1053,15 @@ var selected = [];
 var view = 'list';
 var charts = [];
 var STORE_KEY = 'aiost_dash_selected';
+var ORDER_KEY = 'aiost_dash_order';
+var order = [];
+try {
+  var storedOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]');
+  if (Array.isArray(storedOrder)) {
+    order = storedOrder.filter(function (x) { return typeof x === 'string' && x.length > 0; });
+  }
+} catch (e) { order = []; }
+var dragState = null;
 var q = document.getElementById('q');
 var listView = document.getElementById('listView');
 var chartsView = document.getElementById('chartsView');
@@ -706,18 +1109,94 @@ function updateSelCount() {
   document.getElementById('openCharts').disabled = selected.length === 0;
 }
 
+// ---------- custom sensor order (persisted) ----------
+function sensorId(s) { return s.id || (s.hw + '|' + s.name); }
+function applyOrder(list) {
+  if (!order.length) return list.slice();
+  var pos = {};
+  for (var i = 0; i < order.length; i++) pos[order[i]] = i;
+  var picked = [], rest = [];
+  for (var j = 0; j < list.length; j++) {
+    var s = list[j];
+    var id = sensorId(s);
+    if (Object.prototype.hasOwnProperty.call(pos, id)) picked.push({ s: s, p: pos[id] });
+    else rest.push(s);
+  }
+  picked.sort(function (a, b) { return a.p - b.p; });
+  var out = [];
+  for (var k = 0; k < picked.length; k++) out.push(picked[k].s);
+  for (var m = 0; m < rest.length; m++) out.push(rest[m]);
+  return out;
+}
+function saveOrder() {
+  try {
+    if (order.length) localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+    else localStorage.removeItem(ORDER_KEY);
+  } catch (e) {}
+}
+
+// ---------- drag reorder (pointer events: mouse + touch + pen) ----------
+function onDragMove(e) {
+  if (!dragState) return;
+  if (e.pointerId !== undefined && dragState.pointerId !== undefined && e.pointerId !== dragState.pointerId) return;
+  if (e.cancelable) e.preventDefault();
+  var y = e.clientY;
+  var item = dragState.item;
+  var container = dragState.container;
+  var items = Array.prototype.slice.call(container.querySelectorAll(dragState.itemSelector));
+  if (!items.length) return;
+  var before = null;
+  for (var i = 0; i < items.length; i++) {
+    var r = items[i].getBoundingClientRect();
+    if (y < r.top + r.height / 2) { before = items[i]; break; }
+  }
+  if (before === null) {
+    if (item === items[items.length - 1]) return;
+    container.appendChild(item);
+  } else {
+    if (before === item || item.nextElementSibling === before) return;
+    container.insertBefore(item, before);
+  }
+}
+function onDragEnd(e) {
+  if (!dragState) return;
+  if (e && e.pointerId !== undefined && dragState.pointerId !== undefined && e.pointerId !== dragState.pointerId) return;
+  var st = dragState;
+  dragState = null;
+  document.removeEventListener('pointermove', onDragMove);
+  document.removeEventListener('pointerup', onDragEnd);
+  document.removeEventListener('pointercancel', onDragEnd);
+  st.item.classList.remove('dragging');
+  try { if (st.handle.releasePointerCapture) st.handle.releasePointerCapture(st.pointerId); } catch (err) {}
+  if (st.onDrop) st.onDrop(st);
+}
+function startItemDrag(e, handle, container, itemSelector, onDrop) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  var item = handle.closest('tr[data-row-id], .card[data-card-id]');
+  if (!item || !container.contains(item)) return;
+  if (e.cancelable) e.preventDefault();
+  dragState = { pointerId: e.pointerId, handle: handle, item: item, container: container, itemSelector: itemSelector, onDrop: onDrop };
+  item.classList.add('dragging');
+  try { if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId); } catch (err) {}
+  document.addEventListener('pointermove', onDragMove, { passive: false });
+  document.addEventListener('pointerup', onDragEnd);
+  document.addEventListener('pointercancel', onDragEnd);
+}
+
 // ---------- sensor list ----------
 function render() {
-  if (view !== 'list') return;
+  if (view !== 'list' || dragState) return;
   var f = (q.value || '').trim().toLowerCase();
   var html = '';
-  for (var i = 0; i < last.length; i++) {
-    var s = last[i];
-    var id = s.id || (s.hw + '|' + s.name);
+  var list = applyOrder(last);
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i];
+    var id = sensorId(s);
     var sel = selected.indexOf(id) >= 0;
     var t = (s.hw + ' ' + s.name).toLowerCase();
     if (f && t.indexOf(f) < 0) continue;
-    html += '<tr>' +
+    html += '<tr data-row-id="' + esc(id) + '">' +
+      '<td class="act dragcell"><span class="drag" title="Перетащить" aria-label="Перетащить">⠿</span></td>' +
       '<td class="act"><input type="checkbox" data-id="' + esc(id) + '"' + (sel ? ' checked' : '') + '></td>' +
       '<td class="hw">' + esc(s.hw) + '</td><td>' + esc(s.name) + '</td>' +
       '<td class="v">' + s.value + '</td><td class="u">' + esc(s.unit) + '</td>' +
@@ -754,12 +1233,19 @@ function rebuildCharts() {
     var id = selected[i];
     var card = document.createElement('div');
     card.className = 'card' + (single ? ' single' : '');
+    card.setAttribute('data-card-id', id);
     var head = document.createElement('div');
     head.className = 'head';
+    var dragHandle = document.createElement('span');
+    dragHandle.className = 'drag';
+    dragHandle.title = 'Перетащить';
+    dragHandle.setAttribute('aria-label', 'Перетащить');
+    dragHandle.textContent = '⠿';
     var nameEl = document.createElement('div');
     nameEl.className = 'name';
     var valEl = document.createElement('div');
     valEl.className = 'val';
+    head.appendChild(dragHandle);
     head.appendChild(nameEl);
     head.appendChild(valEl);
     var sub = document.createElement('div');
@@ -936,6 +1422,56 @@ document.getElementById('openCharts').addEventListener('click', function () {
 });
 document.getElementById('backBtn').addEventListener('click', function () { setView('list'); });
 q.addEventListener('input', render);
+
+// ---------- drag reorder events ----------
+var rowsEl = document.getElementById('rows');
+rowsEl.addEventListener('pointerdown', function (e) {
+  var h = e.target && e.target.closest ? e.target.closest('.drag') : null;
+  if (!h || view !== 'list') return;
+  startItemDrag(e, h, rowsEl, 'tr[data-row-id]', function () {
+    var domIds = Array.prototype.map.call(rowsEl.querySelectorAll('tr[data-row-id]'), function (tr) {
+      return tr.getAttribute('data-row-id');
+    });
+    var visible = {};
+    for (var i = 0; i < domIds.length; i++) visible[domIds[i]] = true;
+    var base = applyOrder(last);
+    var baseIds = [];
+    for (var j = 0; j < base.length; j++) baseIds.push(sensorId(base[j]));
+    var next = [];
+    var vi = 0;
+    for (var k = 0; k < baseIds.length; k++) {
+      if (visible[baseIds[k]]) { if (vi < domIds.length) next.push(domIds[vi++]); }
+      else next.push(baseIds[k]);
+    }
+    while (vi < domIds.length) next.push(domIds[vi++]);
+    order = dedupe(next);
+    saveOrder();
+    render();
+  });
+});
+var chartsEl = document.getElementById('charts');
+chartsEl.addEventListener('pointerdown', function (e) {
+  var h = e.target && e.target.closest ? e.target.closest('.drag') : null;
+  if (!h || view !== 'charts') return;
+  startItemDrag(e, h, chartsEl, '.card[data-card-id]', function () {
+    var domIds = Array.prototype.map.call(chartsEl.querySelectorAll('.card[data-card-id]'), function (c) {
+      return c.getAttribute('data-card-id');
+    });
+    selected = dedupe(domIds);
+    saveSelected();
+    var byId = {};
+    for (var i = 0; i < charts.length; i++) byId[charts[i].id] = charts[i];
+    var next = [];
+    for (var j = 0; j < selected.length; j++) if (byId[selected[j]]) next.push(byId[selected[j]]);
+    charts = next;
+    updateSelCount();
+  });
+});
+document.getElementById('resetOrder').addEventListener('click', function () {
+  order = [];
+  saveOrder();
+  render();
+});
 window.addEventListener('resize', function () { if (view === 'charts') drawAll(); });
 window.addEventListener('hashchange', function () {
   var h = parseHashIds();
@@ -965,6 +1501,13 @@ if (hashIds) {
 setInterval(function () {
   if (view === 'list') pollSensors(); else pollHistory();
 }, 2000);
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+  });
+}
 </script>
 </body>
 </html>

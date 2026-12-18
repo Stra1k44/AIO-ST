@@ -16,6 +16,7 @@ using AIO.St.Core.Models;
 using AIO.St.Core.Services;
 using AIO.St.Stress;
 using AIO.St.Stress.Models;
+using AIO.St.Stress.Support;
 
 namespace AIO.St.App.ViewModels;
 
@@ -157,6 +158,7 @@ public partial class StressViewModel : ObservableObject
     private int _liveIntervalMs;
     private bool _liveBusy;
     private StressResult? _lastResult;
+    private readonly StressAlertService _throttleAlerts = new();
 
     private const int MaxPoints = 120;
     private readonly List<double> _tempCpu = new();
@@ -244,6 +246,33 @@ public partial class StressViewModel : ObservableObject
     [ObservableProperty] private string _verdictText = string.Empty;
     [ObservableProperty] private string _verdictBrush = "#3FB950";
 
+    /// <summary>Number of throttling events detected in the current run (0 = indicator hidden).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsThrottling))]
+    private int _throttlingCount;
+
+    /// <summary>Localized badge text «Троттлинг: N».</summary>
+    [ObservableProperty] private string _throttlingBadgeText = string.Empty;
+
+    public bool IsThrottling => ThrottlingCount > 0;
+
+    partial void OnThrottlingCountChanged(int value) => RefreshThrottlingBadge();
+
+    private void RefreshThrottlingBadge()
+    {
+        try
+        {
+            ThrottlingBadgeText = string.Format(
+                CultureInfo.CurrentCulture,
+                LocOr("stress_throttling_badge", "Троттлинг: {0}"),
+                ThrottlingCount);
+        }
+        catch
+        {
+            ThrottlingBadgeText = $"Троттлинг: {ThrottlingCount}";
+        }
+    }
+
     public event Action? ChartUpdated;
 
     public IReadOnlyList<double> TempCpuPoints => _tempCpu;
@@ -275,7 +304,10 @@ public partial class StressViewModel : ObservableObject
         {
             BuildOptions();
             if (_statusKey is not null) Status = Loc.Instance[_statusKey];
+            RefreshThrottlingBadge();
         };
+
+        RefreshThrottlingBadge();
     }
 
     private string? _statusKey;
@@ -1041,6 +1073,7 @@ public partial class StressViewModel : ObservableObject
         _tempCpu.Clear(); _tempGpu.Clear(); _loadCpu.Clear(); _loadGpu.Clear(); _clockCpu.Clear();
         ChartUpdated?.Invoke();
         ResetCurrent();
+        BeginThrottlingRun();
         Progress = 0;
 
         int totalSec = Math.Max(1, steps.Sum(s => Math.Max(1, s.DurationSec)));
@@ -1112,6 +1145,7 @@ public partial class StressViewModel : ObservableObject
         finally
         {
             IsRunning = false;
+            EndThrottlingRun();
             try { _cts?.Dispose(); } catch { }
             _cts = null;
         }
@@ -1149,6 +1183,7 @@ public partial class StressViewModel : ObservableObject
         ChartUpdated?.Invoke();
         Progress = 0;
         ResetCurrent();
+        BeginThrottlingRun();
         _runTotalSeconds = durationSec;
 
         var config = new StressConfig
@@ -1222,6 +1257,7 @@ public partial class StressViewModel : ObservableObject
         finally
         {
             IsRunning = false;
+            EndThrottlingRun();
             try { _cts?.Dispose(); } catch { }
             _cts = null;
         }
@@ -1257,6 +1293,7 @@ public partial class StressViewModel : ObservableObject
         IsRunning = true;
         Progress = 0;
         ResetCurrent();
+        BeginThrottlingRun();
         _runTotalSeconds = per * kinds.Length;
         AddLog(string.Format(Loc.Instance["stress_express_started"], kinds.Length, per));
 
@@ -1322,6 +1359,7 @@ public partial class StressViewModel : ObservableObject
         finally
         {
             IsRunning = false;
+            EndThrottlingRun();
             try { _cts?.Dispose(); } catch { }
             _cts = null;
         }
@@ -1440,6 +1478,7 @@ public partial class StressViewModel : ObservableObject
     {
         if (s is null) return;
         ApplySample(s);
+        if (IsRunning) ObserveThrottling(s);
 
         var totalSec = _runTotalSeconds;
         if (totalSec <= 0 && SelectedDuration is { IsCustom: false }) totalSec = SelectedDuration.TotalSeconds;
@@ -1451,8 +1490,119 @@ public partial class StressViewModel : ObservableObject
     {
         if (s is null) return;
         ApplySample(s);
+        if (IsRunning) ObserveThrottling(s);
         if (_runTotalSeconds > 0 && s.Seconds >= 0)
             Progress = Math.Clamp((offsetSeconds + s.Seconds) / _runTotalSeconds * 100.0, 0, 100);
+    }
+
+    // ------------------------------------------------------------------ real-time throttling alerts
+
+    private void BeginThrottlingRun()
+    {
+        try { _throttleAlerts.Reset(); } catch { }
+        ThrottlingCount = 0;
+    }
+
+    private void EndThrottlingRun()
+    {
+        try { _throttleAlerts.Reset(); } catch { }
+        ThrottlingCount = 0;
+    }
+
+    /// <summary>
+    /// Feeds one stress sample to the throttling detector. On a NEW event: logs the details,
+    /// updates the red badge counter, and (rate-limited to one per 15 s) shows a tray toast + sound.
+    /// </summary>
+    private void ObserveThrottling(StressSample s)
+    {
+        try
+        {
+            var result = _throttleAlerts.Observe(s);
+            if (!result.HasNewEvents) return;
+
+            ThrottlingCount = _throttleAlerts.EventCount;
+
+            foreach (var ev in result.NewEvents)
+                AddLog(FormatThrottlingEvent(ev, result.PeakClockMhz));
+
+            if (result.ToastDue && result.NewEvents.Count > 0)
+            {
+                string title = LocOr("stress_throttle_toast_title", "AIO-ST: троттлинг");
+                string message = FormatThrottlingEvent(result.NewEvents[0], result.PeakClockMhz);
+                ShowThrottlingToast(title, message);
+            }
+        }
+        catch { /* throttling alerts must never break the stress run */ }
+    }
+
+    private static bool IsValidTemp(double temp) => double.IsFinite(temp) && temp > 0 && temp < 150;
+
+    private static string FormatThrottlingEvent(ThrottlingEvent ev, double peakClockMhz)
+    {
+        string kindKey = ev.Kind switch
+        {
+            ThrottlingKind.Frequency => "stress_throttling_kind_frequency",
+            ThrottlingKind.Temperature => "stress_throttling_kind_temperature",
+            _ => "stress_throttling_kind_general"
+        };
+        string kindFallback = ev.Kind switch
+        {
+            ThrottlingKind.Frequency => "частотный",
+            ThrottlingKind.Temperature => "температурный",
+            _ => "общий"
+        };
+        string kind = LocOr(kindKey, kindFallback);
+
+        string detail;
+        if (ev.Kind == ThrottlingKind.Temperature)
+        {
+            detail = string.Format(
+                CultureInfo.CurrentCulture,
+                LocOr("stress_throttling_temp", "{0} °C"),
+                ev.TempC.ToString("0.#", CultureInfo.CurrentCulture));
+        }
+        else
+        {
+            double peak = peakClockMhz > 0 ? peakClockMhz : ev.ClockMhz;
+            detail = string.Format(
+                CultureInfo.CurrentCulture,
+                LocOr("stress_throttling_clock", "частота {0}→{1} МГц"),
+                peak.ToString("0", CultureInfo.CurrentCulture),
+                ev.ClockMhz.ToString("0", CultureInfo.CurrentCulture));
+            if (IsValidTemp(ev.TempC))
+            {
+                detail += ", " + string.Format(
+                    CultureInfo.CurrentCulture,
+                    LocOr("stress_throttling_temp", "{0} °C"),
+                    ev.TempC.ToString("0.#", CultureInfo.CurrentCulture));
+            }
+        }
+
+        return string.Format(
+            CultureInfo.CurrentCulture,
+            LocOr("stress_throttle_log_fmt", "Троттлинг ({0}): {1}"),
+            kind,
+            detail);
+    }
+
+    /// <summary>Tray balloon (same TrayIcon as temperature alerts) + exclamation sound; never throws.</summary>
+    private static void ShowThrottlingToast(string title, string message)
+    {
+        try
+        {
+            var app = System.Windows.Application.Current;
+            MainWindow? main = app?.MainWindow as MainWindow;
+            if (main is null && app is not null)
+            {
+                foreach (var w in app.Windows)
+                {
+                    if (w is MainWindow m) { main = m; break; }
+                }
+            }
+            main?.TrayIcon.ShowBalloonTip(title, message, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Warning);
+        }
+        catch { }
+        try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
     }
 
     private void ApplySample(StressSample s)

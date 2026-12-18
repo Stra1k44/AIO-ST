@@ -278,5 +278,15 @@
   "stress_throttling_events_5": "{0} events",
   "stress_throttling_kind_frequency": "frequency",
   "stress_throttling_kind_temperature": "temperature",
-  "stress_throttling_kind_general": "general"
+  "stress_throttling_kind_general": "general",
+  "stress_throttling_badge": "Throttling: {0}",
+  "stress_throttle_toast_title": "AIO-ST: throttling",
+  "stress_throttle_log_fmt": "Throttling ({0}): {1}",
+  "osd_graph_on": "With graph",
+  "osd_graph_off": "No graph",
+  "osd_graph_unit_temp": "temp, °C",
+  "osd_graph_unit_load": "load, %",
+  "osd_graph_window_left": "−60 s",
+  "osd_graph_now": "now",
+  "osd_empty_dash": "—"
 }

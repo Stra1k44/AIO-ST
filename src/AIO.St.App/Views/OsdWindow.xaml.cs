@@ -1,22 +1,38 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
+using AIO.St.App.Services;
 using AIO.St.Core.Models;
 using AIO.St.Core.Services;
 
 namespace AIO.St.App.Views;
 
 /// <summary>
-/// Always-on-top frameless overlay showing CPU/GPU temperature and load.
-/// Polls <see cref="ISensorService"/> once per second in the background;
-/// closes with the main window (no close button on purpose), dragged with the mouse.
+/// Always-on-top frameless overlay showing CPU/GPU temperature and load, plus a compact
+/// rolling 60 s mini-graph (CPU cyan, GPU orange; auto-scaled Y). Polls
+/// <see cref="ISensorService"/> every 1.5 s in the background; closes with the main window
+/// (no close button on purpose), dragged with the mouse. Right-click toggles graph mode,
+/// persisted in <see cref="AppSettings.OsdGraphEnabled"/>.
 /// </summary>
 public partial class OsdWindow : Window
 {
+    /// <summary>Graph refresh / history step: 40 samples cover the 60 s window.</summary>
+    public static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(1500);
+
+    private const double PlotLeft = 26;
+    private const double PlotRight = 236;
+    private const double PlotTop = 4;
+    private const double PlotBottom = 58;
+
     private readonly ISensorService _sensors;
     private readonly DispatcherTimer _timer;
+    private readonly OsdGraphModel _graphModel = new();
     private bool _busy;
     private bool _placed;
+    private bool _graphEnabled = true;
 
     public OsdWindow(ISensorService sensors)
     {
@@ -28,20 +44,27 @@ public partial class OsdWindow : Window
 
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromSeconds(1)
+            Interval = RefreshInterval
         };
         _timer.Tick += OnTick;
+
+        try { _graphEnabled = AppSettings.OsdGraphEnabled; }
+        catch { _graphEnabled = true; }
+        ApplyGraphVisibility();
 
         Loaded += OnLoaded;
         IsVisibleChanged += OnIsVisibleChanged;
         Closed += OnClosed;
     }
 
+    /// <summary>Whether the mini-graph is currently shown.</summary>
+    public bool IsGraphEnabled => _graphEnabled;
+
     private void PlaceTopRight()
     {
         try
         {
-            double left = SystemParameters.PrimaryScreenWidth - 280;
+            double left = SystemParameters.PrimaryScreenWidth - 290;
             double top = 24;
             if (left < 0) left = 0;
             Left = left;
@@ -63,6 +86,7 @@ public partial class OsdWindow : Window
             _placed = true;
             PlaceTopRight();
         }
+        ApplyGraphVisibility();
         if (!_timer.IsEnabled) _timer.Start();
         UpdateText();
     }
@@ -90,6 +114,51 @@ public partial class OsdWindow : Window
         try { DragMove(); } catch { /* mouse already released */ }
     }
 
+    private void OnMenuOpened(object sender, RoutedEventArgs e)
+    {
+        try { OsdGraphMenuItem.IsChecked = _graphEnabled; } catch { }
+    }
+
+    private void OnToggleGraphClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            SetGraphEnabled(!_graphEnabled, persist: true);
+        }
+        catch { }
+    }
+
+    /// <summary>Switches graph mode, optionally persists it, and resizes the content.</summary>
+    public void SetGraphEnabled(bool enabled, bool persist)
+    {
+        _graphEnabled = enabled;
+        if (persist)
+        {
+            try { AppSettings.OsdGraphEnabled = enabled; } catch { }
+        }
+        ApplyGraphVisibility();
+        if (enabled)
+        {
+            try { RenderGraph(DateTime.Now); } catch { }
+        }
+    }
+
+    private void ApplyGraphVisibility()
+    {
+        try
+        {
+            var vis = _graphEnabled ? Visibility.Visible : Visibility.Collapsed;
+            LegendPanel.Visibility = vis;
+            GraphHost.Visibility = vis;
+            if (OsdGraphMenuItem is not null)
+            {
+                OsdGraphMenuItem.IsChecked = _graphEnabled;
+                OsdGraphMenuItem.Header = _graphEnabled ? "С графиком" : "Без графика";
+            }
+        }
+        catch { }
+    }
+
     private void OnTick(object? sender, EventArgs e) => UpdateText();
 
     private async void UpdateText()
@@ -112,9 +181,89 @@ public partial class OsdWindow : Window
             string text = Format(cpuT, cpuL, gpuT, gpuL);
             if (!string.Equals(OsdText.Text, text, StringComparison.Ordinal))
                 OsdText.Text = text;
+
+            DateTime now = DateTime.Now;
+            _graphModel.Add(cpuT, cpuL, gpuT, gpuL, now);
+            if (_graphEnabled) RenderGraph(now);
         }
         catch { }
         finally { _busy = false; }
+    }
+
+    /// <summary>Redraws polylines, fills, dots and min/max labels from the history model.</summary>
+    internal void RenderGraph(DateTime now)
+    {
+        try
+        {
+            OsdGraphRender r = _graphModel.Build(now, PlotLeft, PlotTop, PlotRight - PlotLeft, PlotBottom - PlotTop);
+            if (!r.HasData)
+            {
+                GraphEmpty.Visibility = Visibility.Visible;
+                MaxLabel.Text = string.Empty;
+                MinLabel.Text = string.Empty;
+                GraphRangeText.Text = string.Empty;
+                SetSeries(CpuLine, CpuFill, CpuDot, Array.Empty<OsdPoint>(), null);
+                SetSeries(GpuLine, GpuFill, GpuDot, Array.Empty<OsdPoint>(), null);
+                return;
+            }
+
+            GraphEmpty.Visibility = Visibility.Collapsed;
+            MaxLabel.Text = r.MaxLabel;
+            MinLabel.Text = r.MinLabel;
+            GraphRangeText.Text = r.UsingLoad ? "нагрузка, %" : "темп., °C";
+            SetSeries(CpuLine, CpuFill, CpuDot, r.CpuPoints, r.CpuLast);
+            SetSeries(GpuLine, GpuFill, GpuDot, r.GpuPoints, r.GpuLast);
+        }
+        catch { }
+    }
+
+    private static void SetSeries(
+        Polyline line,
+        Polygon fill,
+        Ellipse dot,
+        IReadOnlyList<OsdPoint> points,
+        OsdPoint? last)
+    {
+        if (points.Count == 0)
+        {
+            line.Points = new PointCollection();
+            fill.Points = new PointCollection();
+            line.Visibility = Visibility.Collapsed;
+            fill.Visibility = Visibility.Collapsed;
+            dot.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var linePoints = new PointCollection(points.Count);
+        foreach (var p in points) linePoints.Add(new Point(p.X, p.Y));
+        line.Points = linePoints;
+        line.Visibility = points.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (points.Count >= 2)
+        {
+            var fillPoints = new PointCollection(points.Count + 2);
+            foreach (var p in points) fillPoints.Add(new Point(p.X, p.Y));
+            fillPoints.Add(new Point(points[^1].X, PlotBottom));
+            fillPoints.Add(new Point(points[0].X, PlotBottom));
+            fill.Points = fillPoints;
+            fill.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            fill.Points = new PointCollection();
+            fill.Visibility = Visibility.Collapsed;
+        }
+
+        if (last.HasValue)
+        {
+            Canvas.SetLeft(dot, last.Value.X - dot.Width / 2);
+            Canvas.SetTop(dot, last.Value.Y - dot.Height / 2);
+            dot.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            dot.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnClosed(object? sender, EventArgs e)

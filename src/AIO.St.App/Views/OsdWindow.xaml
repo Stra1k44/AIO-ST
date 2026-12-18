@@ -15,15 +15,132 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <Border Background="#CC101418"
-            CornerRadius="8"
-            Padding="14,6"
+            BorderBrush="#55FFFFFF"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="10,7"
             Cursor="SizeAll"
             MouseLeftButtonDown="OnMouseLeftButtonDown">
-        <TextBlock x:Name="OsdText"
-                   Text="CPU —"
-                   Foreground="#FFFFFF"
-                   FontSize="13"
-                   FontWeight="SemiBold"
-                   VerticalAlignment="Center" />
+        <Border.ContextMenu>
+            <ContextMenu x:Name="OsdMenu" Opened="OnMenuOpened">
+                <MenuItem x:Name="OsdGraphMenuItem"
+                          Header="С графиком"
+                          IsCheckable="True"
+                          Click="OnToggleGraphClick" />
+            </ContextMenu>
+        </Border.ContextMenu>
+        <StackPanel Width="240">
+            <TextBlock x:Name="OsdText"
+                       Text="CPU —"
+                       Foreground="#FFFFFF"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+
+            <Grid x:Name="LegendPanel"
+                  Margin="0,3,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Border Width="8" Height="8" CornerRadius="4"
+                            Background="#FF5CC8FF" VerticalAlignment="Center" />
+                    <TextBlock Text="CPU" Foreground="#CC5CC8FF" FontSize="10"
+                               Margin="4,0,10,0" VerticalAlignment="Center" />
+                    <Border Width="8" Height="8" CornerRadius="4"
+                            Background="#FFFFA23D" VerticalAlignment="Center" />
+                    <TextBlock Text="GPU" Foreground="#CCFFA23D" FontSize="10"
+                               Margin="4,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="GraphRangeText"
+                           Text=""
+                           Foreground="#99FFFFFF"
+                           FontSize="10"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center" />
+            </Grid>
+
+            <Grid x:Name="GraphHost"
+                  Margin="0,4,0,0"
+                  AutomationProperties.AutomationId="OsdGraph"
+                  AutomationProperties.Name="OSD график">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="64" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Canvas x:Name="GraphCanvas"
+                        Grid.Row="0"
+                        Width="240"
+                        Height="64"
+                        ClipToBounds="True"
+                        IsHitTestVisible="False"
+                        Background="Transparent">
+                    <!-- Grid: plot area x 26..236, y 4..58 -->
+                    <Line X1="26" Y1="4" X2="236" Y2="4" Stroke="#33FFFFFF" StrokeThickness="1" />
+                    <Line X1="26" Y1="31" X2="236" Y2="31" Stroke="#1FFFFFFF" StrokeThickness="1" />
+                    <Line X1="26" Y1="58" X2="236" Y2="58" Stroke="#33FFFFFF" StrokeThickness="1" />
+                    <Line X1="26" Y1="4" X2="26" Y2="58" Stroke="#1FFFFFFF" StrokeThickness="1" />
+                    <Line X1="79" Y1="4" X2="79" Y2="58" Stroke="#14FFFFFF" StrokeThickness="1" />
+                    <Line X1="132" Y1="4" X2="132" Y2="58" Stroke="#14FFFFFF" StrokeThickness="1" />
+                    <Line X1="185" Y1="4" X2="185" Y2="58" Stroke="#14FFFFFF" StrokeThickness="1" />
+                    <Line X1="236" Y1="4" X2="236" Y2="58" Stroke="#1FFFFFFF" StrokeThickness="1" />
+
+                    <TextBlock x:Name="MaxLabel"
+                               Canvas.Left="0" Canvas.Top="0"
+                               Width="22"
+                               TextAlignment="Right"
+                               FontSize="9"
+                               Foreground="#B3FFFFFF" />
+                    <TextBlock x:Name="MinLabel"
+                               Canvas.Left="0" Canvas.Top="47"
+                               Width="22"
+                               TextAlignment="Right"
+                               FontSize="9"
+                               Foreground="#B3FFFFFF" />
+
+                    <Polygon x:Name="CpuFill"
+                             Fill="#1A5CC8FF"
+                             StrokeThickness="0"
+                             Visibility="Collapsed" />
+                    <Polygon x:Name="GpuFill"
+                             Fill="#14FFA23D"
+                             StrokeThickness="0"
+                             Visibility="Collapsed" />
+
+                    <Polyline x:Name="CpuLine"
+                              Stroke="#FF5CC8FF"
+                              StrokeThickness="1.6"
+                              StrokeLineJoin="Round"
+                              Visibility="Collapsed" />
+                    <Polyline x:Name="GpuLine"
+                              Stroke="#FFFFA23D"
+                              StrokeThickness="1.6"
+                              StrokeLineJoin="Round"
+                              Visibility="Collapsed" />
+
+                    <Ellipse x:Name="CpuDot"
+                             Width="6" Height="6"
+                             Fill="#FF5CC8FF"
+                             Visibility="Collapsed" />
+                    <Ellipse x:Name="GpuDot"
+                             Width="6" Height="6"
+                             Fill="#FFFFA23D"
+                             Visibility="Collapsed" />
+                </Canvas>
+
+                <TextBlock x:Name="GraphEmpty"
+                           Grid.Row="0"
+                           Margin="24,0,0,0"
+                           Text="—"
+                           Foreground="#99FFFFFF"
+                           FontSize="18"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False" />
+
+                <Grid Grid.Row="1" Margin="26,2,2,0">
+                    <TextBlock Text="−60 с" FontSize="9" Foreground="#88FFFFFF" HorizontalAlignment="Left" />
+                    <TextBlock Text="сейчас" FontSize="9" Foreground="#88FFFFFF" HorizontalAlignment="Right" />
+                </Grid>
+            </Grid>
+        </StackPanel>
     </Border>
 </Window>

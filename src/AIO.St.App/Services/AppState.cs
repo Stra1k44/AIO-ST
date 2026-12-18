@@ -68,6 +68,66 @@ public static class AppSettings
     public static double? WidgetX { get; set; }
     public static double? WidgetY { get; set; }
 
+    private static bool? _osdGraphEnabled;
+
+    /// <summary>
+    /// OSD mini-graph mode (rolling CPU/GPU chart). Lazily restored from osd.json on first
+    /// access and persisted on change; never throws.
+    /// </summary>
+    public static bool OsdGraphEnabled
+    {
+        get
+        {
+            bool? cached = _osdGraphEnabled;
+            if (cached.HasValue) return cached.Value;
+            bool loaded = LoadOsdGraphEnabled();
+            _osdGraphEnabled = loaded;
+            return loaded;
+        }
+        set
+        {
+            _osdGraphEnabled = value;
+            SaveOsdGraphEnabled(value);
+        }
+    }
+
+    private static string? OsdSettingsPath
+    {
+        get
+        {
+            try { return Path.Combine(AppPaths.LogDir, "osd.json"); }
+            catch { return null; }
+        }
+    }
+
+    private sealed class OsdSettingsDto
+    {
+        public bool GraphEnabled { get; set; } = true;
+    }
+
+    private static bool LoadOsdGraphEnabled()
+    {
+        try
+        {
+            string? path = OsdSettingsPath;
+            if (path is null || !File.Exists(path)) return true;
+            var dto = JsonSerializer.Deserialize<OsdSettingsDto>(File.ReadAllText(path));
+            return dto?.GraphEnabled ?? true;
+        }
+        catch { return true; }
+    }
+
+    private static void SaveOsdGraphEnabled(bool enabled)
+    {
+        try
+        {
+            string? path = OsdSettingsPath;
+            if (path is null) return;
+            File.WriteAllText(path, JsonSerializer.Serialize(new OsdSettingsDto { GraphEnabled = enabled }));
+        }
+        catch { /* read-only folder — state lives for this session only */ }
+    }
+
     private static string? WidgetSettingsPath
     {
         get

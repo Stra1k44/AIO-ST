@@ -14,7 +14,9 @@
     <ProjectReference Include="..\..\src\AIO.St.Stress\AIO.St.Stress.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Pure schtasks/time helpers from the WPF app project (no WPF references) linked for tests. -->
+    <!-- Pure schtasks/time helpers and throttling alert state machine from the WPF app project (no WPF references) linked for tests. -->
     <Compile Include="..\..\src\AIO.St.App\Services\AutoRunService.cs" Link="AutoRunService.cs" />
+    <Compile Include="..\..\src\AIO.St.App\Services\StressAlertService.cs" Link="StressAlertService.cs" />
+    <Compile Include="..\..\src\AIO.St.App\Views\OsdGraphModel.cs" Link="OsdGraphModel.cs" />
   </ItemGroup>
 </Project>
