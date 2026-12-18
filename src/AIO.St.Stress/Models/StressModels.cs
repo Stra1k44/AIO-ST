@@ -10,6 +10,63 @@ public enum StressMode { Normal, Extreme }
 /// <summary>Тип нагрузки (аналог OCCT): Steady — ровная, Variable — циклическая (волна/пауза).</summary>
 public enum StressLoadType { Steady, Variable }
 
+/// <summary>Настройка потоков (как в OCCT): Auto — по числу логических ядер, Fixed — явное число, CoreCycling — одно ядро за раз.</summary>
+public enum StressThreadMode { Auto, Fixed, CoreCycling }
+
+/// <summary>Размер рабочего набора данных (как Data Set в OCCT): L1 / L2-L3 / RAM.</summary>
+public enum StressDataSet { Small, Medium, Large }
+
+/// <summary>Единый разбор текстовых имён режима потоков (CLI/тесты): auto | fixed | cycle.</summary>
+public static class StressThreadModeParser
+{
+    public static bool TryParse(string? text, out StressThreadMode mode)
+    {
+        switch ((text ?? string.Empty).Trim().ToLowerInvariant())
+        {
+            case "auto":
+                mode = StressThreadMode.Auto;
+                return true;
+            case "fixed":
+                mode = StressThreadMode.Fixed;
+                return true;
+            case "cycle":
+            case "cycling":
+            case "corecycling":
+            case "core-cycling":
+            case "core_cycling":
+                mode = StressThreadMode.CoreCycling;
+                return true;
+            default:
+                mode = StressThreadMode.Auto;
+                return false;
+        }
+    }
+}
+
+/// <summary>Единый разбор текстовых имён Data Set (CLI/тесты): small | medium | large.</summary>
+public static class StressDataSetParser
+{
+    public static bool TryParse(string? text, out StressDataSet dataSet)
+    {
+        switch ((text ?? string.Empty).Trim().ToLowerInvariant())
+        {
+            case "small":
+                dataSet = StressDataSet.Small;
+                return true;
+            case "medium":
+            case "med":
+                dataSet = StressDataSet.Medium;
+                return true;
+            case "large":
+                dataSet = StressDataSet.Large;
+                return true;
+            default:
+                dataSet = StressDataSet.Large;
+                return false;
+        }
+    }
+}
+
 /// <summary>Единый разбор текстовых имён режима стресса (CLI/тесты): normal | extreme.</summary>
 public static class StressModeParser
 {
@@ -104,10 +161,27 @@ public sealed class StressConfig
     public double MaxGpuTemperatureC = 0;         // 0 = не задано -> для GPU-тестов берётся MaxTemperatureC
     public StressMode Mode = StressMode.Normal;         // Normal = обычная нагрузка, Extreme = усиленная
     public StressLoadType LoadType = StressLoadType.Steady; // Steady = ровная, Variable = цикл 4с (3с 100% / 1с ~15%)
+    public StressThreadMode ThreadMode = StressThreadMode.Auto; // Auto / Fixed / CoreCycling
+    public int FixedThreads = 0;                  // явное число потоков для Fixed (0 = авто)
+    public int StartCycle = 0;                    // стартовое логическое ядро для CoreCycling (0 = первое)
+    public int CycleSeconds = 60;                 // секунд на одно ядро в CoreCycling
+    public StressDataSet DataSet = StressDataSet.Large; // рабочий набор: Small (L1) / Medium (L2-L3) / Large (RAM)
 
     // Общий модулятор нагрузки Variable-режима: создаёт StressTestRunner перед стартом движка
     // (движки при прямом вызове без раннера создают его сами через StressLoadModulator.Ensure).
     internal StressLoadModulator? LoadModulator;
+
+    // Общий трекер Core Cycling: создаёт StressTestRunner, движок обновляет текущее ядро.
+    internal CoreCycleTracker? CycleTracker;
+
+    /// <summary>Фактическое число потоков с учётом ThreadMode / FixedThreads / Threads.</summary>
+    public int ResolveThreads()
+    {
+        if (ThreadMode == StressThreadMode.CoreCycling) return 1;
+        int requested = ThreadMode == StressThreadMode.Fixed && FixedThreads > 0 ? FixedThreads : Threads;
+        int count = requested <= 0 ? Environment.ProcessorCount : requested;
+        return Math.Clamp(count, 1, 256);
+    }
 }
 
 public sealed class StressSample
@@ -115,6 +189,7 @@ public sealed class StressSample
     public double Seconds;
     public double CpuLoadPct, CpuTempC, CpuClockMhz, CpuPowerW;
     public double GpuLoadPct, GpuTempC, RamUsedPct, ThroughputMbps;
+    public int CoreIndex = -1; // активное логическое ядро в режиме CoreCycling (-1 = не cycled)
 }
 
 public sealed class StressResult
@@ -131,6 +206,9 @@ public sealed class StressResult
     public bool StoppedByError;
     public StressMode Mode = StressMode.Normal;
     public StressLoadType LoadType = StressLoadType.Steady;
+    public StressThreadMode ThreadMode = StressThreadMode.Auto;
+    public StressDataSet DataSet = StressDataSet.Large;
+    public string CoreCycling = "";               // "0 -> 1 -> 2" для CoreCycling, иначе пусто
     public string Summary = "";
 }
 

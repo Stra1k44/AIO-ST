@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using AIO.St.Stress.Models;
@@ -39,34 +40,52 @@ internal sealed class CpuLoad : IDisposable
     private readonly CpuInstructionSet _isa;
     private readonly StressLoadModulator? _modulator;
     private readonly int _chunkIterations;
+    private readonly int _startCycle;
+    private readonly int _cycleSeconds;
+    private readonly int _workingSetBytes;
+    private readonly CoreCycleTracker? _tracker;
     private volatile bool _stop;
     private int _errors;
 
     public CpuInstructionSet EffectiveInstructionSet => _isa;
     public int Errors => Volatile.Read(ref _errors);
+    public int ThreadCount => _threads.Length;
 
-    public CpuLoad(int threads, CpuInstructionSet requested, StressLoadModulator? modulator = null, bool extreme = false)
+    public CpuLoad(int threads, CpuInstructionSet requested, StressLoadModulator? modulator = null, bool extreme = false,
+        StressThreadMode threadMode = StressThreadMode.Auto, int startCycle = 0, int cycleSeconds = 60,
+        StressDataSet dataSet = StressDataSet.Large, CoreCycleTracker? tracker = null)
     {
         _isa = Resolve(requested);
         _modulator = modulator;
         _chunkIterations = extreme ? ExtremeChunkIterations : ChunkIterations;
-        int count = threads <= 0 ? Environment.ProcessorCount : threads;
+        _startCycle = startCycle;
+        _cycleSeconds = Math.Max(1, cycleSeconds);
+        _workingSetBytes = StressDataSetInfo.WorkingSetBytes(dataSet);
+        _tracker = tracker;
+        int count = threadMode == StressThreadMode.CoreCycling
+            ? 1
+            : threads <= 0 ? Environment.ProcessorCount : threads;
         count = Math.Clamp(count, 1, 256);
         _threads = new Thread[count];
         for (int i = 0; i < count; i++)
         {
             int index = i;
-            var t = new Thread(() => Worker(index))
-            {
-                IsBackground = true,
-                Name = $"AIO-ST CPU stress {index}"
-            };
+            var t = threadMode == StressThreadMode.CoreCycling
+                ? new Thread(() => CyclingWorker())
+                : new Thread(() => Worker(index));
+            t.IsBackground = true;
+            t.Name = $"AIO-ST CPU stress {index}";
             if (extreme)
             {
                 // Extreme: потоки без резерва — максимальный приоритет планировщика.
                 try { t.Priority = ThreadPriority.Highest; } catch { }
             }
             _threads[i] = t;
+        }
+        if (threadMode == StressThreadMode.CoreCycling)
+        {
+            int start = CoreCycler.NormalizeStart(startCycle);
+            _tracker?.Report(start);
         }
         for (int i = 0; i < _threads.Length; i++)
         {
@@ -110,12 +129,71 @@ internal sealed class CpuLoad : IDisposable
             double seed = 1.0 + index * 0.5;
             double expected = ComputeChunk(_isa, seed, _chunkIterations);
             double tolerance = Math.Abs(expected) * 1e-9 + 1e-6;
+            byte[]? ws = _workingSetBytes > 0 ? new byte[_workingSetBytes] : null;
+            double wsExpected = ws != null ? StressDataSetInfo.Touch(ws, index) : 0;
             while (!_stop)
             {
                 _modulator?.Throttle();
                 if (_stop) break;
                 double sum = ComputeChunk(_isa, seed, _chunkIterations);
                 if (double.IsNaN(sum) || double.IsInfinity(sum) || Math.Abs(sum - expected) > tolerance)
+                    Interlocked.Increment(ref _errors);
+                if (ws != null && StressDataSetInfo.Touch(ws, index) != wsExpected)
+                    Interlocked.Increment(ref _errors);
+            }
+        }
+        catch
+        {
+            Interlocked.Increment(ref _errors);
+        }
+    }
+
+    /// <summary>
+    /// Core Cycling (как в OCCT): один поток, привязанный к одному логическому ядру;
+    /// каждые CycleSeconds переключается на следующее ядро (StartCycle, StartCycle+1, ... по кругу).
+    /// </summary>
+    private void CyclingWorker()
+    {
+        try
+        {
+            long cycleTicks = (long)_cycleSeconds * Stopwatch.Frequency;
+            int core = CoreCycler.NormalizeStart(_startCycle);
+            var sw = Stopwatch.StartNew();
+            long nextSwitch = cycleTicks;
+            long cyclesDone = 0;
+
+            CoreCycler.PinToCore(core);
+            _tracker?.Report(core);
+            double seed = 1.0 + core * 0.5;
+            double expected = ComputeChunk(_isa, seed, _chunkIterations);
+            double tolerance = Math.Abs(expected) * 1e-9 + 1e-6;
+            byte[]? ws = _workingSetBytes > 0 ? new byte[_workingSetBytes] : null;
+            double wsExpected = ws != null ? StressDataSetInfo.Touch(ws, core) : 0;
+
+            while (!_stop)
+            {
+                long elapsed = sw.ElapsedTicks;
+                if (elapsed >= nextSwitch)
+                {
+                    long due = elapsed / cycleTicks; // сколько периодов уже прошло
+                    if (due <= cyclesDone) due = cyclesDone + 1;
+                    cyclesDone = due;
+                    nextSwitch = (due + 1) * cycleTicks;
+                    core = CoreCycler.CoreAfter(_startCycle, (int)(due % int.MaxValue));
+                    CoreCycler.PinToCore(core);
+                    _tracker?.Report(core);
+                    seed = 1.0 + core * 0.5;
+                    expected = ComputeChunk(_isa, seed, _chunkIterations);
+                    tolerance = Math.Abs(expected) * 1e-9 + 1e-6;
+                    if (ws != null) wsExpected = StressDataSetInfo.Touch(ws, core);
+                }
+
+                _modulator?.Throttle();
+                if (_stop) break;
+                double sum = ComputeChunk(_isa, seed, _chunkIterations);
+                if (double.IsNaN(sum) || double.IsInfinity(sum) || Math.Abs(sum - expected) > tolerance)
+                    Interlocked.Increment(ref _errors);
+                if (ws != null && StressDataSetInfo.Touch(ws, core) != wsExpected)
                     Interlocked.Increment(ref _errors);
             }
         }

@@ -47,12 +47,17 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
         bool stoppedByTemp = false;
         var sw = Stopwatch.StartNew();
         TimeSpan duration = cfg.Duration > TimeSpan.Zero ? cfg.Duration : TimeSpan.FromSeconds(60);
+        int threads = cfg.ResolveThreads();
+        var tracker = cfg.ThreadMode == StressThreadMode.CoreCycling
+            ? (cfg.CycleTracker ?? new CoreCycleTracker())
+            : null;
 
         try
         {
             var mod = StressLoadModulator.Ensure(cfg);
             bool extreme = cfg.Mode == StressMode.Extreme;
-            using (var load = new IntegerLoad(cfg.Threads, ct, mod, extreme))
+            using (var load = new IntegerLoad(threads, ct, mod, extreme,
+                       cfg.ThreadMode, cfg.StartCycle, cfg.CycleSeconds, cfg.DataSet, tracker))
             {
                 _load = load;
                 double lastThermal = -10, temp = 0;
@@ -72,7 +77,8 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
                     var s = new StressSample
                     {
                         Seconds = sw.Elapsed.TotalSeconds,
-                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0,
+                        CoreIndex = tracker?.Current ?? -1
                     };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
@@ -91,8 +97,10 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
             _load = null;
         }
 
+        string coreCycling = tracker != null ? string.Join(" -> ", tracker.Visited()) : "";
         return ResultBuilder.Build(StressKind.Integer, sw.Elapsed, errors, samples, stoppedByTemp, 0, "",
-            mode: cfg.Mode, loadType: cfg.LoadType);
+            mode: cfg.Mode, loadType: cfg.LoadType, threadMode: cfg.ThreadMode,
+            effectiveThreads: threads, dataSet: cfg.DataSet, coreCycling: coreCycling);
     }
 
     private sealed class IntegerLoad : IDisposable
@@ -101,32 +109,49 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
         private readonly CancellationToken _ct;
         private readonly StressLoadModulator? _modulator;
         private readonly int _chunkIterations;
+        private readonly int _startCycle;
+        private readonly int _cycleSeconds;
+        private readonly int _workingSetBytes;
+        private readonly CoreCycleTracker? _tracker;
         private volatile bool _stop;
         private int _errors;
 
         public int Errors => Volatile.Read(ref _errors);
 
-        public IntegerLoad(int threads, CancellationToken ct, StressLoadModulator? modulator = null, bool extreme = false)
+        public IntegerLoad(int threads, CancellationToken ct, StressLoadModulator? modulator = null, bool extreme = false,
+            StressThreadMode threadMode = StressThreadMode.Auto, int startCycle = 0, int cycleSeconds = 60,
+            StressDataSet dataSet = StressDataSet.Large, CoreCycleTracker? tracker = null)
         {
             _ct = ct;
             _modulator = modulator;
             _chunkIterations = extreme ? ChunkIterations * 2 : ChunkIterations; // Extreme: чанк ×2 между сверками
-            int count = threads <= 0 ? Environment.ProcessorCount : threads;
+            _startCycle = startCycle;
+            _cycleSeconds = Math.Max(1, cycleSeconds);
+            _workingSetBytes = StressDataSetInfo.WorkingSetBytes(dataSet);
+            _tracker = tracker;
+            int count = threadMode == StressThreadMode.CoreCycling
+                ? 1
+                : threads <= 0 ? Environment.ProcessorCount : threads;
             count = Math.Clamp(count, 1, 256);
             _threads = new Thread[count];
             for (int i = 0; i < count; i++)
             {
                 int index = i;
-                var t = new Thread(() => Worker(index))
-                {
-                    IsBackground = true,
-                    Name = $"AIO-ST CPU integer stress {index}"
-                };
+                var t = threadMode == StressThreadMode.CoreCycling
+                    ? new Thread(() => CyclingWorker())
+                    : new Thread(() => Worker(index));
+                t.IsBackground = true;
+                t.Name = $"AIO-ST CPU integer stress {index}";
                 if (extreme)
                 {
                     try { t.Priority = ThreadPriority.Highest; } catch { }
                 }
                 _threads[i] = t;
+            }
+            if (threadMode == StressThreadMode.CoreCycling)
+            {
+                int start = CoreCycler.NormalizeStart(startCycle);
+                _tracker?.Report(start);
             }
             for (int i = 0; i < _threads.Length; i++)
             {
@@ -141,12 +166,65 @@ public sealed class CpuIntegerStressEngine : IStressEngine, IStressErrorCounter
             {
                 int seed = 101 + index * 7;
                 long expected = ComputeChunk(seed, _chunkIterations);
+                byte[]? ws = _workingSetBytes > 0 ? new byte[_workingSetBytes] : null;
+                double wsExpected = ws != null ? StressDataSetInfo.Touch(ws, seed) : 0;
                 while (!_stop && !_ct.IsCancellationRequested)
                 {
                     _modulator?.Throttle(_ct);
                     if (_stop || _ct.IsCancellationRequested) break;
                     long sum = ComputeChunk(seed, _chunkIterations);
                     if (sum != expected) Interlocked.Increment(ref _errors);
+                    if (ws != null && StressDataSetInfo.Touch(ws, seed) != wsExpected)
+                        Interlocked.Increment(ref _errors);
+                }
+            }
+            catch
+            {
+                Interlocked.Increment(ref _errors);
+            }
+        }
+
+        /// <summary>Core Cycling: один поток на одном ядре, смена ядра каждые CycleSeconds.</summary>
+        private void CyclingWorker()
+        {
+            try
+            {
+                long cycleTicks = (long)_cycleSeconds * Stopwatch.Frequency;
+                long nextSwitch = cycleTicks;
+                long cyclesDone = 0;
+                int core = CoreCycler.NormalizeStart(_startCycle);
+                var sw = Stopwatch.StartNew();
+                byte[]? ws = _workingSetBytes > 0 ? new byte[_workingSetBytes] : null;
+
+                CoreCycler.PinToCore(core);
+                _tracker?.Report(core);
+                int seed = 101 + core * 7;
+                long expected = ComputeChunk(seed, _chunkIterations);
+                double wsExpected = ws != null ? StressDataSetInfo.Touch(ws, seed) : 0;
+
+                while (!_stop && !_ct.IsCancellationRequested)
+                {
+                    long elapsed = sw.ElapsedTicks;
+                    if (elapsed >= nextSwitch)
+                    {
+                        long due = elapsed / cycleTicks;
+                        if (due <= cyclesDone) due = cyclesDone + 1;
+                        cyclesDone = due;
+                        nextSwitch = (due + 1) * cycleTicks;
+                        core = CoreCycler.CoreAfter(_startCycle, (int)(due % int.MaxValue));
+                        CoreCycler.PinToCore(core);
+                        _tracker?.Report(core);
+                        seed = 101 + core * 7;
+                        expected = ComputeChunk(seed, _chunkIterations);
+                        if (ws != null) wsExpected = StressDataSetInfo.Touch(ws, seed);
+                    }
+
+                    _modulator?.Throttle(_ct);
+                    if (_stop || _ct.IsCancellationRequested) break;
+                    long sum = ComputeChunk(seed, _chunkIterations);
+                    if (sum != expected) Interlocked.Increment(ref _errors);
+                    if (ws != null && StressDataSetInfo.Touch(ws, seed) != wsExpected)
+                        Interlocked.Increment(ref _errors);
                 }
             }
             catch

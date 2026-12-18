@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using AIO.St.Stress.Models;
 using AIO.St.Stress.Support;
 
 namespace AIO.St.Stress.Engines;
@@ -12,7 +13,7 @@ internal static class MemoryBurner
     public const int BlockSize = 64 * 1024 * 1024;
     private const int ControlSeed = unchecked((int)0xC0FFEE11);
 
-    public static List<byte[]> Allocate(double percent, out int errors)
+    public static List<byte[]> Allocate(double percent, out int errors, StressDataSet dataSet = StressDataSet.Large)
     {
         errors = 0;
         var blocks = new List<byte[]>();
@@ -24,9 +25,24 @@ internal static class MemoryBurner
             long total = (long)ms.TotalPhys;
             if (total <= 0) return blocks;
 
-            long target = (long)(total * (percent / 100.0));
-            long min = 64L * 1024 * 1024;
-            if (target < min) target = Math.Min(total / 2, min);
+            long target;
+            long min;
+            if (dataSet == StressDataSet.Small)
+            {
+                // Data Set Small: рабочий набор ~32 КБ (L1) — проверка логики/памяти без давления на RAM.
+                target = min = Math.Min(total / 2, StressDataSetInfo.SmallBytes);
+            }
+            else if (dataSet == StressDataSet.Medium)
+            {
+                // Data Set Medium: рабочий набор ~2 МБ (L2/L3).
+                target = min = Math.Min(total / 2, StressDataSetInfo.MediumBytes);
+            }
+            else
+            {
+                target = (long)(total * (percent / 100.0));
+                min = 64L * 1024 * 1024;
+                if (target < min) target = Math.Min(total / 2, min);
+            }
 
             long allocated = 0;
             while (allocated < target)

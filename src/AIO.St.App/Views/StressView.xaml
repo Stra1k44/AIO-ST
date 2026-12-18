@@ -50,6 +50,32 @@
                                       ToolTip="{Binding [stress_load_hint], Source={x:Static loc:Loc.Instance}}" />
                         </StackPanel>
                         <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_thread_mode_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="150" ItemsSource="{Binding ThreadModes}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedThreadMode, Mode=TwoWay}"
+                                      ToolTip="{Binding [stress_thread_mode_tip], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_threads_fixed_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <TextBox Width="60" Text="{Binding FixedThreadsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_cycle_start], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <TextBox Width="60" Text="{Binding CycleStartText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="{Binding [stress_cycle_start_tip], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_cycle_seconds], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <TextBox Width="60" Text="{Binding CycleSecondsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="{Binding [stress_cycle_seconds_tip], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_dataset_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="130" ItemsSource="{Binding DataSets}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedDataSet, Mode=TwoWay}"
+                                      ToolTip="{Binding [stress_dataset_tip], Source={x:Static loc:Loc.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,10">
                             <TextBlock Text="{Binding [stress_duration], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                             <ComboBox Width="130" ItemsSource="{Binding Durations}" DisplayMemberPath="Title"
                                       SelectedItem="{Binding SelectedDuration, Mode=TwoWay}" />

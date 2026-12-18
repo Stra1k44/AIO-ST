@@ -23,12 +23,13 @@ public sealed class MemoryStressEngine : IStressEngine
 
         try
         {
-            blocks = MemoryBurner.Allocate(cfg.MemoryPercent, out int allocErrors);
+            blocks = MemoryBurner.Allocate(cfg.MemoryPercent, out int allocErrors, cfg.DataSet);
             errors += allocErrors;
             if (blocks.Count == 0)
             {
                 return ResultBuilder.Build(StressKind.Memory, sw.Elapsed, errors + 1, samples, false, 0, "MB/s",
-                    "RAM: memory allocation failed");
+                    "RAM: memory allocation failed", threadMode: cfg.ThreadMode,
+                    effectiveThreads: cfg.ResolveThreads(), dataSet: cfg.DataSet);
             }
 
             var mod = StressLoadModulator.Ensure(cfg);
@@ -95,6 +96,7 @@ public sealed class MemoryStressEngine : IStressEngine
             ? bytesTouched / 1_048_576.0 / sw.Elapsed.TotalSeconds
             : 0;
         return ResultBuilder.Build(StressKind.Memory, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s",
-            mode: cfg.Mode, loadType: cfg.LoadType);
+            mode: cfg.Mode, loadType: cfg.LoadType, threadMode: cfg.ThreadMode,
+            effectiveThreads: cfg.ResolveThreads(), dataSet: cfg.DataSet);
     }
 }

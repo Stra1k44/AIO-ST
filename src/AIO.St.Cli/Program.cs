@@ -109,7 +109,13 @@ internal static class Program
         --kind all         «всё сразу»: последовательно CPU → RAM → GPU → диск,
                            каждому виду max(4 с, --seconds/4), затем общая сводка
         --seconds N        длительность, сек (по умолчанию 60)
-        --threads N        число потоков (0 = по числу логических ядер)
+        --threads N        число потоков (0 = по числу логических ядер); для --thread-mode fixed — явное число
+        --thread-mode M    auto | fixed | cycle (по умолчанию auto); cycle — Core Cycling как в OCCT:
+                           один поток на одном логическом ядре, смена ядра каждые --cycle-seconds секунд
+        --start-cycle N    стартовое логическое ядро для cycle (по умолчанию 0 — первое ядро)
+        --cycle-seconds N  секунд на одно ядро в режиме cycle (по умолчанию 60)
+        --dataset <набор>  small | medium | large (по умолчанию large); рабочий набор данных:
+                           small ~16–64 КБ (L1), medium ~1–4 МБ (L2/L3), large ~64–256 МБ (RAM)
         --max-temp C       порог остановки по температуре CPU (по умолчанию 90, 0 = без лимита)
         --instr <набор>    auto | sse2 | avx | avx2 | fma (по умолчанию auto)
         --mode <режим>     normal | extreme (по умолчанию normal); extreme — усиленная нагрузка:
@@ -117,7 +123,7 @@ internal static class Program
                            диск: несколько IO-потоков (2 потока × 16 МБ, random 4K — до 8 потоков)
         --load <тип>       steady | variable (по умолчанию steady); variable — цикличная нагрузка
                            как Variable в OCCT: цикл 4 с = 3 с 100% → 1 с спад/пауза ~15%
-        --json             результат в JSON
+        --json             результат в JSON (поля threadMode, dataset, coreCycling и др.)
   report --out <path> [--stress cpu:60] [--format md|html|json|pdf] [--ai]
   report --compare A.json B.json [--out compare.html]
                                           собрать отчёт (Hardware, SMART, Events, Stress);

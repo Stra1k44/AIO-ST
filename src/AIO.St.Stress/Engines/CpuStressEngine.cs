@@ -18,12 +18,17 @@ public sealed class CpuStressEngine : IStressEngine
         bool stoppedByTemp = false;
         var sw = Stopwatch.StartNew();
         TimeSpan duration = cfg.Duration > TimeSpan.Zero ? cfg.Duration : TimeSpan.FromSeconds(60);
+        int threads = cfg.ResolveThreads();
+        var tracker = cfg.ThreadMode == StressThreadMode.CoreCycling
+            ? (cfg.CycleTracker ?? new CoreCycleTracker())
+            : null;
 
         try
         {
             var mod = StressLoadModulator.Ensure(cfg);
             bool extreme = cfg.Mode == StressMode.Extreme;
-            using (var load = new CpuLoad(cfg.Threads, cfg.InstructionSet, mod, extreme))
+            using (var load = new CpuLoad(threads, cfg.InstructionSet, mod, extreme,
+                       cfg.ThreadMode, cfg.StartCycle, cfg.CycleSeconds, cfg.DataSet, tracker))
             {
                 double lastThermal = -10, temp = 0;
                 while (sw.Elapsed < duration && !ct.IsCancellationRequested)
@@ -42,7 +47,8 @@ public sealed class CpuStressEngine : IStressEngine
                     var s = new StressSample
                     {
                         Seconds = sw.Elapsed.TotalSeconds,
-                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0
+                        CpuLoadPct = mod?.CurrentLoadPct ?? 100.0,
+                        CoreIndex = tracker?.Current ?? -1
                     };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
@@ -57,7 +63,9 @@ public sealed class CpuStressEngine : IStressEngine
             errors++;
         }
 
+        string coreCycling = tracker != null ? string.Join(" -> ", tracker.Visited()) : "";
         return ResultBuilder.Build(StressKind.Cpu, sw.Elapsed, errors, samples, stoppedByTemp, 0, "",
-            mode: cfg.Mode, loadType: cfg.LoadType);
+            mode: cfg.Mode, loadType: cfg.LoadType, threadMode: cfg.ThreadMode,
+            effectiveThreads: threads, dataSet: cfg.DataSet, coreCycling: coreCycling);
     }
 }

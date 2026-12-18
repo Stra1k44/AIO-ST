@@ -184,5 +184,20 @@
   "stress_load_steady": "Постоянная",
   "stress_load_variable": "Переменная",
   "stress_mode_hint": "Обычный — штатная нагрузка. Экстремальный — усиленная: CPU ×2 чанк + Highest, GPU ×2, диск больше потоков.",
-  "stress_load_hint": "Постоянная — ровные 100 %. Переменная — цикл 4 с: 3 с 100 % → 1 с ~15 %."
+  "stress_load_hint": "Постоянная — ровные 100 %. Переменная — цикл 4 с: 3 с 100 % → 1 с ~15 %.",
+  "stress_thread_mode_label": "Потоки",
+  "stress_thread_auto": "Авто",
+  "stress_thread_fixed": "Фиксированно",
+  "stress_thread_cycle": "По ядрам (cycle)",
+  "stress_threads_fixed_label": "Потоков (fixed)",
+  "stress_cycle_start": "Старт с ядра",
+  "stress_cycle_seconds": "Сек/ядро",
+  "stress_dataset_label": "Data set",
+  "stress_dataset_small": "Small (L1)",
+  "stress_dataset_medium": "Medium (L2/L3)",
+  "stress_dataset_large": "Large (RAM)",
+  "stress_thread_mode_tip": "Авто — все потоки; Фиксированно — указанное число; По ядрам — тест идёт по одному ядру и переключается каждые N секунд.",
+  "stress_cycle_start_tip": "С какого логического ядра начать цикл (0 = первое).",
+  "stress_cycle_seconds_tip": "Сколько секунд гонять одно ядро.",
+  "stress_dataset_tip": "Рабочий набор: Small — L1 ~32 КБ; Medium — L2/L3 ~2 МБ; Large — RAM (как раньше)."
 }

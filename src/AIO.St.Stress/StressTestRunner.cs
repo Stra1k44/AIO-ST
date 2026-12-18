@@ -48,6 +48,9 @@ public sealed class StressTestRunner
             cfg.LoadModulator = null;
         }
 
+        // Core Cycling: общий трекер текущего ядра для движка и сэмплов раннера/CLI.
+        cfg.CycleTracker = cfg.ThreadMode == StressThreadMode.CoreCycling ? new CoreCycleTracker() : null;
+
         var samples = new List<StressSample>();
         var sw = Stopwatch.StartNew();
         double latestThroughput = 0;
@@ -104,7 +107,8 @@ public sealed class StressTestRunner
                         GpuLoadPct = v.GpuLoad,
                         GpuTempC = v.GpuTemp,
                         RamUsedPct = v.RamPct,
-                        ThroughputMbps = thr
+                        ThroughputMbps = thr,
+                        CoreIndex = cfg.CycleTracker?.Current ?? -1
                     };
                     samples.Add(sample);
                     try { progress?.Report(sample); } catch { }
@@ -226,9 +230,11 @@ public sealed class StressTestRunner
 
         try
         {
+            string coreCycling = cfg.CycleTracker != null ? string.Join(" -> ", cfg.CycleTracker.Visited()) : "";
             return ResultBuilder.Build(cfg.Kind, duration, errors, samples, stopped, throughputAvg,
                 engineResult.ThroughputUnit ?? "", summaryOverride, stoppedByError,
-                mode: cfg.Mode, loadType: cfg.LoadType);
+                mode: cfg.Mode, loadType: cfg.LoadType, threadMode: cfg.ThreadMode,
+                effectiveThreads: cfg.ResolveThreads(), dataSet: cfg.DataSet, coreCycling: coreCycling);
         }
         catch (Exception ex)
         {

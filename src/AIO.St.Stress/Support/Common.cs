@@ -169,7 +169,9 @@ internal static class ResultBuilder
         StressKind kind, TimeSpan duration, int errors, List<StressSample> samples,
         bool stoppedByTemp, double throughputAvg, string throughputUnit, string? summaryOverride = null,
         bool stoppedByError = false, StressMode mode = StressMode.Normal,
-        StressLoadType loadType = StressLoadType.Steady)
+        StressLoadType loadType = StressLoadType.Steady,
+        StressThreadMode threadMode = StressThreadMode.Auto, int effectiveThreads = 0,
+        StressDataSet dataSet = StressDataSet.Large, string coreCycling = "")
     {
         samples ??= new List<StressSample>();
         double minT = double.MaxValue, maxT = double.MinValue, sumT = 0; int nT = 0;
@@ -208,15 +210,18 @@ internal static class ResultBuilder
             ThroughputUnit = throughputUnit ?? "",
             Samples = samples,
             Mode = mode,
-            LoadType = loadType
+            LoadType = loadType,
+            ThreadMode = threadMode,
+            DataSet = dataSet,
+            CoreCycling = coreCycling ?? ""
         };
-        r.Summary = summaryOverride ?? BuildSummary(kind, r);
+        r.Summary = summaryOverride ?? BuildSummary(kind, r, effectiveThreads);
         return r;
     }
 
-    public static string BuildSummary(StressKind kind, StressResult r)
+    public static string BuildSummary(StressKind kind, StressResult r, int effectiveThreads = 0)
     {
-        var parts = new List<string>(5);
+        var parts = new List<string>(8);
         if (kind is StressKind.Cpu or StressKind.CpuRam or StressKind.Power or StressKind.Integer or StressKind.Cache or StressKind.Linpack)
             parts.Add($"{r.AvgCpuLoadPct:0}% load");
         if (r.AvgTempC > 0) parts.Add($"{r.AvgTempC:0.0}\u00B0C avg");
@@ -227,7 +232,30 @@ internal static class ResultBuilder
         if (r.StoppedByError) parts.Add("stopped by errors");
         string modeNote = ModeNote(kind, r.Mode, r.LoadType);
         if (modeNote.Length > 0) parts.Add(modeNote);
+        string threadNote = ThreadNote(r.ThreadMode, effectiveThreads, r.CoreCycling);
+        if (threadNote.Length > 0) parts.Add(threadNote);
+        string dataNote = StressDataSetInfo.Note(r.DataSet);
+        if (dataNote.Length > 0) parts.Add(dataNote);
         return $"{KindLabel(kind)}: {string.Join(", ", parts)}";
+    }
+
+    /// <summary>
+    /// Пометка ThreadMode для Summary: Fixed — «fixed threads (N)», CoreCycling — список ядер.
+    /// Пустая строка для Auto (текущее поведение).
+    /// </summary>
+    public static string ThreadNote(StressThreadMode threadMode, int effectiveThreads, string? coreCycling = null)
+    {
+        if (threadMode == StressThreadMode.Fixed)
+        {
+            int n = effectiveThreads > 0 ? effectiveThreads : 0;
+            return n > 0 ? $"fixed threads ({n})" : "fixed threads";
+        }
+        if (threadMode == StressThreadMode.CoreCycling)
+        {
+            string cores = (coreCycling ?? "").Trim();
+            return cores.Length > 0 ? $"core cycling: core {cores}" : "core cycling (1 thread)";
+        }
+        return "";
     }
 
     /// <summary>

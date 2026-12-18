@@ -20,21 +20,27 @@ public sealed class CpuRamStressEngine : IStressEngine
         TimeSpan duration = cfg.Duration > TimeSpan.Zero ? cfg.Duration : TimeSpan.FromSeconds(60);
         var blocks = new List<byte[]>();
         long bytesTouched = 0;
+        int threads = cfg.ResolveThreads();
+        var tracker = cfg.ThreadMode == StressThreadMode.CoreCycling
+            ? (cfg.CycleTracker ?? new CoreCycleTracker())
+            : null;
 
         try
         {
-            blocks = MemoryBurner.Allocate(cfg.MemoryPercent, out int allocErrors);
+            blocks = MemoryBurner.Allocate(cfg.MemoryPercent, out int allocErrors, cfg.DataSet);
             errors += allocErrors;
             if (blocks.Count == 0)
             {
                 return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors + 1, samples, false, 0, "MB/s",
-                    "CPU+RAM: memory allocation failed");
+                    "CPU+RAM: memory allocation failed", threadMode: cfg.ThreadMode,
+                    effectiveThreads: threads, dataSet: cfg.DataSet);
             }
 
             var mod = StressLoadModulator.Ensure(cfg);
             bool extreme = cfg.Mode == StressMode.Extreme;
             int memOps = extreme ? 2048 : 1024; // Extreme: больший батч случайных операций за раз
-            using (var cpu = new CpuLoad(cfg.Threads, cfg.InstructionSet, mod, extreme))
+            using (var cpu = new CpuLoad(threads, cfg.InstructionSet, mod, extreme,
+                       cfg.ThreadMode, cfg.StartCycle, cfg.CycleSeconds, cfg.DataSet, tracker))
             {
                 uint rng = 0x85EBCA6Bu;
                 double lastThermal = -10, temp = 0, lastSample = 0;
@@ -77,7 +83,8 @@ public sealed class CpuRamStressEngine : IStressEngine
                         Seconds = now,
                         CpuLoadPct = mod?.CurrentLoadPct ?? 100.0,
                         ThroughputMbps = delta / 1_048_576.0 / dt,
-                        RamUsedPct = MemoryStatus.UsedPct()
+                        RamUsedPct = MemoryStatus.UsedPct(),
+                        CoreIndex = tracker?.Current ?? -1
                     };
                     samples.Add(s);
                     ProgressUtil.Report(progress, s);
@@ -97,7 +104,9 @@ public sealed class CpuRamStressEngine : IStressEngine
         double avg = sw.Elapsed.TotalSeconds > 0.001
             ? bytesTouched / 1_048_576.0 / sw.Elapsed.TotalSeconds
             : 0;
+        string coreCycling = tracker != null ? string.Join(" -> ", tracker.Visited()) : "";
         return ResultBuilder.Build(StressKind.CpuRam, sw.Elapsed, errors, samples, stoppedByTemp, avg, "MB/s",
-            mode: cfg.Mode, loadType: cfg.LoadType);
+            mode: cfg.Mode, loadType: cfg.LoadType, threadMode: cfg.ThreadMode,
+            effectiveThreads: threads, dataSet: cfg.DataSet, coreCycling: coreCycling);
     }
 }

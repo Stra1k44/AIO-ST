@@ -45,7 +45,8 @@ internal static class StressCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
-        map.RejectUnknown("kind", "seconds", "threads", "max-temp", "instr", "json", "mode", "load");
+        map.RejectUnknown("kind", "seconds", "threads", "max-temp", "instr", "json", "mode", "load",
+            "thread-mode", "start-cycle", "cycle-seconds", "dataset");
         map.ExpectFlag("json");
 
         var kindText = map.GetString("kind") ?? "cpu";
@@ -91,6 +92,29 @@ internal static class StressCommand
             }
         }
 
+        StressThreadMode threadMode = StressThreadMode.Auto;
+        if (map.Has("thread-mode"))
+        {
+            var raw = map.GetString("thread-mode");
+            if (raw != null && !StressThreadModeParser.TryParse(raw, out threadMode))
+            {
+                map.Errors.Add($"параметр '--thread-mode': неизвестный режим '{raw}' (допустимо: auto | fixed | cycle)");
+            }
+        }
+
+        StressDataSet dataSet = StressDataSet.Large;
+        if (map.Has("dataset"))
+        {
+            var raw = map.GetString("dataset");
+            if (raw != null && !StressDataSetParser.TryParse(raw, out dataSet))
+            {
+                map.Errors.Add($"параметр '--dataset': неизвестный набор '{raw}' (допустимо: small | medium | large)");
+            }
+        }
+
+        var startCycle = map.GetInt("start-cycle", 0, 1023) ?? 0;
+        var cycleSeconds = map.GetInt("cycle-seconds", 1, 86400) ?? 60;
+
         if (map.Positional.Count > 0)
         {
             map.Errors.Add($"лишний аргумент '{map.Positional[0]}'");
@@ -110,10 +134,18 @@ internal static class StressCommand
             InstructionSet = instr,
             Mode = mode,
             LoadType = loadType,
+            ThreadMode = threadMode,
+            StartCycle = startCycle,
+            CycleSeconds = cycleSeconds,
+            DataSet = dataSet,
         };
         if (threads.HasValue)
         {
             config.Threads = threads.Value;
+            if (threadMode == StressThreadMode.Fixed)
+            {
+                config.FixedThreads = threads.Value;
+            }
         }
 
         if (maxTemp.HasValue)
@@ -139,10 +171,16 @@ internal static class StressCommand
             if (!json)
             {
                 Console.WriteLine("AIO-ST stress: " + DescribeKind(config.Kind) + ", " + seconds.ToString("0.###", CultureInfo.InvariantCulture) + " с, потоки: " +
-                                  (config.Threads > 0 ? config.Threads.ToString(CultureInfo.InvariantCulture) : "авто (" + Environment.ProcessorCount + ")") +
+                                  ThreadsText(config) +
                                   ", макс. температура: " + (config.MaxTemperatureC > 0 ? config.MaxTemperatureC.ToString("0.#", CultureInfo.InvariantCulture) + "°C" : "без лимита") +
                                   ", набор инструкций: " + config.InstructionSet +
-                                  ", режим: " + config.Mode + ", нагрузка: " + config.LoadType);
+                                  ", режим: " + config.Mode + ", нагрузка: " + config.LoadType +
+                                  ", потоки-режим: " + config.ThreadMode +
+                                  ", dataset: " + config.DataSet +
+                                  (config.ThreadMode == StressThreadMode.CoreCycling
+                                      ? ", старт ядро: " + config.StartCycle.ToString(CultureInfo.InvariantCulture) +
+                                        ", смена каждые " + config.CycleSeconds.ToString(CultureInfo.InvariantCulture) + " с"
+                                      : ""));
                 Console.WriteLine("Ctrl+C — досрочная остановка.");
             }
 
@@ -258,6 +296,11 @@ internal static class StressCommand
                     MaxTemperatureC = baseConfig.MaxTemperatureC,
                     Mode = baseConfig.Mode,
                     LoadType = baseConfig.LoadType,
+                    ThreadMode = baseConfig.ThreadMode,
+                    FixedThreads = baseConfig.FixedThreads,
+                    StartCycle = baseConfig.StartCycle,
+                    CycleSeconds = baseConfig.CycleSeconds,
+                    DataSet = baseConfig.DataSet,
                 };
 
                 if (!json)
@@ -341,6 +384,23 @@ internal static class StressCommand
         return Cli.Ok;
     }
 
+    private static string ThreadsText(StressConfig config)
+    {
+        if (config.ThreadMode == StressThreadMode.CoreCycling)
+        {
+            return "1 (core cycling)";
+        }
+        if (config.ThreadMode == StressThreadMode.Fixed)
+        {
+            return config.FixedThreads > 0
+                ? config.FixedThreads.ToString(CultureInfo.InvariantCulture) + " (fixed)"
+                : "авто (" + Environment.ProcessorCount + ")";
+        }
+        return config.Threads > 0
+            ? config.Threads.ToString(CultureInfo.InvariantCulture)
+            : "авто (" + Environment.ProcessorCount + ")";
+    }
+
     private static void SafeDispose(ISensorService? sensors)
     {
         if (sensors == null)
@@ -400,6 +460,9 @@ internal static class StressCommand
             ["stoppedByTemperature"] = result.StoppedByTemperature,
             ["stressMode"] = result.Mode.ToString(),
             ["loadType"] = result.LoadType.ToString(),
+            ["threadMode"] = result.ThreadMode.ToString(),
+            ["dataset"] = result.DataSet.ToString(),
+            ["coreCycling"] = result.CoreCycling ?? "",
             ["summary"] = result.Summary ?? "",
         };
     }
@@ -410,6 +473,11 @@ internal static class StressCommand
         Console.WriteLine("--- Результат ---");
         Console.WriteLine("Вид:                    " + result.Kind);
         Console.WriteLine("Режим:                  " + result.Mode + " / нагрузка " + result.LoadType);
+        Console.WriteLine("Потоки / Data Set:      " + result.ThreadMode + " / " + result.DataSet);
+        if (!string.IsNullOrWhiteSpace(result.CoreCycling))
+        {
+            Console.WriteLine("Ядра (core cycling):    " + result.CoreCycling);
+        }
         Console.WriteLine("Длительность:           " + result.Duration.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture));
         Console.WriteLine("Ошибки:                 " + result.Errors.ToString(CultureInfo.InvariantCulture));
         Console.WriteLine("Температура (min/avg/max): " +
@@ -469,6 +537,11 @@ internal static class StressCommand
                     value.GpuLoadPct,
                     value.GpuTempC,
                     value.RamUsedPct);
+
+                if (value.CoreIndex >= 0)
+                {
+                    line += string.Format(CultureInfo.InvariantCulture, " | ядро {0}", value.CoreIndex);
+                }
 
                 Console.WriteLine(line);
             }

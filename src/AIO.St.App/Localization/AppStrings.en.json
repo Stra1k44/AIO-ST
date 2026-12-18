@@ -184,5 +184,20 @@
   "stress_load_steady": "Steady",
   "stress_load_variable": "Variable",
   "stress_mode_hint": "Normal — standard load. Extreme — boosted: CPU ×2 chunk + Highest, GPU ×2, disk more threads.",
-  "stress_load_hint": "Steady — flat 100 %. Variable — 4 s cycle: 3 s 100 % → 1 s ~15 %."
+  "stress_load_hint": "Steady — flat 100 %. Variable — 4 s cycle: 3 s 100 % → 1 s ~15 %.",
+  "stress_thread_mode_label": "Threads",
+  "stress_thread_auto": "Auto",
+  "stress_thread_fixed": "Fixed",
+  "stress_thread_cycle": "Core cycling",
+  "stress_threads_fixed_label": "Threads (fixed)",
+  "stress_cycle_start": "Start at cycle",
+  "stress_cycle_seconds": "Sec/core",
+  "stress_dataset_label": "Data set",
+  "stress_dataset_small": "Small (L1)",
+  "stress_dataset_medium": "Medium (L2/L3)",
+  "stress_dataset_large": "Large (RAM)",
+  "stress_thread_mode_tip": "Auto — all threads; Fixed — given count; Core cycling — one core at a time, switches every N seconds.",
+  "stress_cycle_start_tip": "First logical core for the cycle (0 = first).",
+  "stress_cycle_seconds_tip": "Seconds per core.",
+  "stress_dataset_tip": "Working set: Small — L1 ~32 KB; Medium — L2/L3 ~2 MB; Large — RAM (as before)."
 }

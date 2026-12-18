@@ -58,7 +58,23 @@ public partial class LoadOption : ObservableObject
     public override string ToString() => Title;
 }
 
-/// <summary>JSON format of a stress profile: { name, kind, durationSec, maxTempC, maxGpuTempC, threads, stopOnFirstError, mode, loadType }.</summary>
+public partial class ThreadModeOption : ObservableObject
+{
+    public StressThreadMode Mode { get; }
+    [ObservableProperty] private string _title;
+    public ThreadModeOption(StressThreadMode mode, string title) { Mode = mode; _title = title; }
+    public override string ToString() => Title;
+}
+
+public partial class DataSetOption : ObservableObject
+{
+    public StressDataSet DataSet { get; }
+    [ObservableProperty] private string _title;
+    public DataSetOption(StressDataSet dataSet, string title) { DataSet = dataSet; _title = title; }
+    public override string ToString() => Title;
+}
+
+/// <summary>JSON format of a stress profile: { name, kind, durationSec, maxTempC, maxGpuTempC, threads, stopOnFirstError, mode, loadType, threadMode, fixedThreads, startCycle, cycleSeconds, dataSet }.</summary>
 public sealed class StressProfileData
 {
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
@@ -70,6 +86,11 @@ public sealed class StressProfileData
     [JsonPropertyName("stopOnFirstError")] public bool StopOnFirstError { get; set; }
     [JsonPropertyName("mode")] public string Mode { get; set; } = "Normal";
     [JsonPropertyName("loadType")] public string LoadType { get; set; } = "Steady";
+    [JsonPropertyName("threadMode")] public string ThreadMode { get; set; } = "Auto";
+    [JsonPropertyName("fixedThreads")] public int FixedThreads { get; set; }
+    [JsonPropertyName("startCycle")] public int StartCycle { get; set; }
+    [JsonPropertyName("cycleSeconds")] public int CycleSeconds { get; set; } = 60;
+    [JsonPropertyName("dataSet")] public string DataSet { get; set; } = "Large";
 }
 
 public partial class ProfileOption : ObservableObject
@@ -120,6 +141,8 @@ public partial class StressViewModel : ObservableObject
     public ObservableCollection<KindOption> Kinds { get; } = new();
     public ObservableCollection<ModeOption> Modes { get; } = new();
     public ObservableCollection<LoadOption> LoadTypes { get; } = new();
+    public ObservableCollection<ThreadModeOption> ThreadModes { get; } = new();
+    public ObservableCollection<DataSetOption> DataSets { get; } = new();
     public ObservableCollection<DurationOption> Durations { get; } = new();
     public ObservableCollection<ProfileOption> Profiles { get; } = new();
     public ObservableCollection<ChartSeriesOption> SeriesOptions { get; } = new();
@@ -128,6 +151,11 @@ public partial class StressViewModel : ObservableObject
     [ObservableProperty] private KindOption? _selectedKind;
     [ObservableProperty] private ModeOption? _selectedMode;
     [ObservableProperty] private LoadOption? _selectedLoadType;
+    [ObservableProperty] private ThreadModeOption? _selectedThreadMode;
+    [ObservableProperty] private DataSetOption? _selectedDataSet;
+    [ObservableProperty] private string _fixedThreadsText = "0";
+    [ObservableProperty] private string _cycleStartText = "0";
+    [ObservableProperty] private string _cycleSecondsText = "60";
     [ObservableProperty] private DurationOption? _selectedDuration;
     [ObservableProperty] private ProfileOption? _selectedProfile;
     [ObservableProperty] private string _maxTempText = "90";
@@ -316,6 +344,8 @@ public partial class StressViewModel : ObservableObject
         var prevKind = SelectedKind?.Kind ?? StressKind.Cpu;
         var prevMode = SelectedMode?.Mode ?? StressMode.Normal;
         var prevLoad = SelectedLoadType?.LoadType ?? StressLoadType.Steady;
+        var prevThreadMode = SelectedThreadMode?.Mode ?? StressThreadMode.Auto;
+        var prevDataSet = SelectedDataSet?.DataSet ?? StressDataSet.Large;
         var prevCustom = SelectedDuration?.IsCustom == true;
         var prevDuration = SelectedDuration?.Minutes ?? 15;
         var prevProfileNameText = ProfileName;
@@ -342,6 +372,18 @@ public partial class StressViewModel : ObservableObject
         LoadTypes.Add(new LoadOption(StressLoadType.Steady, Loc.Instance["stress_load_steady"]));
         LoadTypes.Add(new LoadOption(StressLoadType.Variable, Loc.Instance["stress_load_variable"]));
         SelectedLoadType = LoadTypes.FirstOrDefault(x => x.LoadType == prevLoad) ?? LoadTypes.FirstOrDefault();
+
+        ThreadModes.Clear();
+        ThreadModes.Add(new ThreadModeOption(StressThreadMode.Auto, Loc.Instance["stress_thread_auto"]));
+        ThreadModes.Add(new ThreadModeOption(StressThreadMode.Fixed, Loc.Instance["stress_thread_fixed"]));
+        ThreadModes.Add(new ThreadModeOption(StressThreadMode.CoreCycling, Loc.Instance["stress_thread_cycle"]));
+        SelectedThreadMode = ThreadModes.FirstOrDefault(x => x.Mode == prevThreadMode) ?? ThreadModes.FirstOrDefault();
+
+        DataSets.Clear();
+        DataSets.Add(new DataSetOption(StressDataSet.Small, Loc.Instance["stress_dataset_small"]));
+        DataSets.Add(new DataSetOption(StressDataSet.Medium, Loc.Instance["stress_dataset_medium"]));
+        DataSets.Add(new DataSetOption(StressDataSet.Large, Loc.Instance["stress_dataset_large"]));
+        SelectedDataSet = DataSets.FirstOrDefault(x => x.DataSet == prevDataSet) ?? DataSets.FirstOrDefault();
 
         Durations.Clear();
         foreach (var m in new[] { 15, 30, 60, 120 })
@@ -559,6 +601,19 @@ public partial class StressViewModel : ObservableObject
                 var lOpt = LoadTypes.FirstOrDefault(l => l.LoadType == lt);
                 if (lOpt is not null) SelectedLoadType = lOpt;
             }
+            if (Enum.TryParse<StressThreadMode>(p.ThreadMode, ignoreCase: true, out var tm))
+            {
+                var tOpt = ThreadModes.FirstOrDefault(t => t.Mode == tm);
+                if (tOpt is not null) SelectedThreadMode = tOpt;
+            }
+            if (Enum.TryParse<StressDataSet>(p.DataSet, ignoreCase: true, out var ds))
+            {
+                var dOpt = DataSets.FirstOrDefault(d => d.DataSet == ds);
+                if (dOpt is not null) SelectedDataSet = dOpt;
+            }
+            if (p.FixedThreads > 0) FixedThreadsText = p.FixedThreads.ToString(CultureInfo.InvariantCulture);
+            if (p.StartCycle >= 0) CycleStartText = p.StartCycle.ToString(CultureInfo.InvariantCulture);
+            if (p.CycleSeconds > 0) CycleSecondsText = p.CycleSeconds.ToString(CultureInfo.InvariantCulture);
 
             int sec = Math.Clamp(p.DurationSec, 1, 86400);
             var preset = Durations.FirstOrDefault(d => !d.IsCustom && d.TotalSeconds == sec);
@@ -661,7 +716,12 @@ public partial class StressViewModel : ObservableObject
                 Threads = _threads,
                 StopOnFirstError = StopOnFirstError,
                 Mode = (SelectedMode?.Mode ?? StressMode.Normal).ToString(),
-                LoadType = (SelectedLoadType?.LoadType ?? StressLoadType.Steady).ToString()
+                LoadType = (SelectedLoadType?.LoadType ?? StressLoadType.Steady).ToString(),
+                ThreadMode = (SelectedThreadMode?.Mode ?? StressThreadMode.Auto).ToString(),
+                FixedThreads = int.TryParse(FixedThreadsText, out var ft) && ft > 0 ? ft : 0,
+                StartCycle = int.TryParse(CycleStartText, out var sc) && sc >= 0 ? sc : 0,
+                CycleSeconds = int.TryParse(CycleSecondsText, out var cs) && cs > 0 ? cs : 60,
+                DataSet = (SelectedDataSet?.DataSet ?? StressDataSet.Large).ToString()
             };
 
             var dir = ProfilesDir;
@@ -766,7 +826,12 @@ public partial class StressViewModel : ObservableObject
             StopOnFirstError = StopOnFirstError,
             Threads = _threads,
             Mode = SelectedMode?.Mode ?? StressMode.Normal,
-            LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady
+            LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady,
+            ThreadMode = SelectedThreadMode?.Mode ?? StressThreadMode.Auto,
+            FixedThreads = int.TryParse(FixedThreadsText, out var ft) && ft > 0 ? ft : 0,
+            StartCycle = int.TryParse(CycleStartText, out var sc) && sc >= 0 ? sc : 0,
+            CycleSeconds = int.TryParse(CycleSecondsText, out var cs) && cs > 0 ? cs : 60,
+            DataSet = SelectedDataSet?.DataSet ?? StressDataSet.Large
         };
 
         _cts = new CancellationTokenSource();
@@ -879,7 +944,12 @@ public partial class StressViewModel : ObservableObject
                     StopOnFirstError = StopOnFirstError,
                     Threads = _threads,
                     Mode = SelectedMode?.Mode ?? StressMode.Normal,
-                    LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady
+                    LoadType = SelectedLoadType?.LoadType ?? StressLoadType.Steady,
+                    ThreadMode = SelectedThreadMode?.Mode ?? StressThreadMode.Auto,
+                    FixedThreads = int.TryParse(FixedThreadsText, out var ft) && ft > 0 ? ft : 0,
+                    StartCycle = int.TryParse(CycleStartText, out var sc) && sc >= 0 ? sc : 0,
+                    CycleSeconds = int.TryParse(CycleSecondsText, out var cs) && cs > 0 ? cs : 60,
+                    DataSet = SelectedDataSet?.DataSet ?? StressDataSet.Large
                 };
 
                 var progress = new Progress<StressSample>(OnSample);

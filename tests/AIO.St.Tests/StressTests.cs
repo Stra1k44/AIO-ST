@@ -546,4 +546,202 @@ public class StressTests
         foreach (var s in result.Samples) if (s.ThroughputMbps < min) min = s.ThroughputMbps;
         Assert.True(min < 5.0, $"Ожидалась пауза с ~0 MB/s в Variable-режиме, минимум {min:0.0} MB/s (avg {result.ThroughputAvg:0.0})");
     }
+
+    [Fact]
+    public void StressConfig_Thread_And_DataSet_Defaults_And_ResolveThreads()
+    {
+        var config = new StressConfig();
+        Assert.Equal(StressThreadMode.Auto, config.ThreadMode);
+        Assert.Equal(0, config.FixedThreads);
+        Assert.Equal(0, config.StartCycle);
+        Assert.Equal(60, config.CycleSeconds);
+        Assert.Equal(StressDataSet.Large, config.DataSet);
+
+        // Auto + Threads=0 -> по числу логических ядер.
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount, 1, 256), config.ResolveThreads());
+
+        // Fixed: явное число потоков, 0 = авто (Threads / ProcessorCount).
+        config.ThreadMode = StressThreadMode.Fixed;
+        config.FixedThreads = 2;
+        Assert.Equal(2, config.ResolveThreads());
+
+        config.FixedThreads = 0;
+        config.Threads = 3;
+        Assert.Equal(3, config.ResolveThreads());
+        config.Threads = 0;
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount, 1, 256), config.ResolveThreads());
+
+        // CoreCycling: всегда один поток.
+        config.ThreadMode = StressThreadMode.CoreCycling;
+        Assert.Equal(1, config.ResolveThreads());
+    }
+
+    [Fact]
+    public void StressThreadModeParser_Parses_Auto_Fixed_And_Cycle()
+    {
+        Assert.True(StressThreadModeParser.TryParse("auto", out var auto));
+        Assert.Equal(StressThreadMode.Auto, auto);
+
+        Assert.True(StressThreadModeParser.TryParse(" FIXED ", out var fixedMode));
+        Assert.Equal(StressThreadMode.Fixed, fixedMode);
+
+        Assert.True(StressThreadModeParser.TryParse("cycle", out var cycle));
+        Assert.Equal(StressThreadMode.CoreCycling, cycle);
+
+        Assert.True(StressThreadModeParser.TryParse("corecycling", out var coreCycling));
+        Assert.Equal(StressThreadMode.CoreCycling, coreCycling);
+
+        Assert.False(StressThreadModeParser.TryParse("bogus", out var fallback));
+        Assert.Equal(StressThreadMode.Auto, fallback);
+        Assert.False(StressThreadModeParser.TryParse(null, out _));
+    }
+
+    [Fact]
+    public void StressDataSetParser_Parses_Small_Medium_Large()
+    {
+        Assert.True(StressDataSetParser.TryParse("small", out var small));
+        Assert.Equal(StressDataSet.Small, small);
+
+        Assert.True(StressDataSetParser.TryParse(" Medium ", out var medium));
+        Assert.Equal(StressDataSet.Medium, medium);
+
+        Assert.True(StressDataSetParser.TryParse("large", out var large));
+        Assert.Equal(StressDataSet.Large, large);
+
+        Assert.False(StressDataSetParser.TryParse("bogus", out var fallback));
+        Assert.Equal(StressDataSet.Large, fallback);
+        Assert.False(StressDataSetParser.TryParse(null, out _));
+    }
+
+    [Fact]
+    public void CpuStressEngine_CoreCycling_Six_Seconds_Switches_Cores()
+    {
+        var engine = new CpuStressEngine();
+        var config = new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(6),
+            MaxTemperatureC = 0,
+            ThreadMode = StressThreadMode.CoreCycling,
+            StartCycle = 0,
+            CycleSeconds = 2,
+        };
+
+        StressResult? result = null;
+        var ex = Record.Exception(() => result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None));
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.Equal(0, result!.Errors);
+        Assert.True(result.Samples.Count >= 1, "Должен быть хотя бы один сэмпл");
+        Assert.Equal(StressThreadMode.CoreCycling, result.ThreadMode);
+        Assert.Contains("core cycling", result.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(result.CoreCycling), "CoreCycling должен содержать список ядер");
+
+        // Смена ядра: сэмплы несут CoreIndex, за 6 с при 2 с на ядро должно смениться минимум 2 ядра (если ядер >= 2).
+        var cores = new HashSet<int>();
+        foreach (var s in result.Samples)
+        {
+            Assert.True(s.CoreIndex >= 0, "CoreIndex должен быть заполнен в CoreCycling");
+            cores.Add(s.CoreIndex);
+        }
+        int expectedDistinct = Math.Min(2, Math.Max(1, Environment.ProcessorCount));
+        Assert.True(cores.Count >= expectedDistinct,
+            $"Ожидалось минимум {expectedDistinct} ядра, посещено: {string.Join(",", cores)}");
+    }
+
+    [Fact]
+    public void CpuStressEngine_DataSet_Small_And_Large_Are_Clean()
+    {
+        var engine = new CpuStressEngine();
+
+        var small = engine.Run(new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            DataSet = StressDataSet.Small,
+        }, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(small);
+        Assert.Equal(0, small.Errors);
+        Assert.Equal(StressDataSet.Small, small.DataSet);
+        Assert.Contains("dataset small", small.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.True(small.Samples.Count >= 1);
+
+        var large = engine.Run(new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            DataSet = StressDataSet.Large,
+        }, new Progress<StressSample>(), CancellationToken.None);
+
+        Assert.NotNull(large);
+        Assert.Equal(0, large.Errors);
+        Assert.Equal(StressDataSet.Large, large.DataSet);
+        Assert.DoesNotContain("dataset", large.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.True(large.Samples.Count >= 1);
+    }
+
+    [Fact]
+    public void CpuStressEngine_FixedThreads_Two_Is_Clean()
+    {
+        var engine = new CpuStressEngine();
+        var config = new StressConfig
+        {
+            Kind = StressKind.Cpu,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            ThreadMode = StressThreadMode.Fixed,
+            FixedThreads = 2,
+        };
+
+        StressResult? result = null;
+        var ex = Record.Exception(() => result = engine.Run(config, new Progress<StressSample>(), CancellationToken.None));
+
+        Assert.Null(ex);
+        Assert.NotNull(result);
+        Assert.Equal(0, result!.Errors);
+        Assert.Equal(StressThreadMode.Fixed, result.ThreadMode);
+        Assert.Contains("fixed threads (2)", result.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.Samples.Count >= 1);
+    }
+
+    [Fact]
+    public void Integer_Cache_Memory_DataSet_Small_Are_Clean()
+    {
+        var integer = new CpuIntegerStressEngine().Run(new StressConfig
+        {
+            Kind = StressKind.Integer,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            DataSet = StressDataSet.Small,
+        }, new Progress<StressSample>(), CancellationToken.None);
+        Assert.NotNull(integer);
+        Assert.Equal(0, integer.Errors);
+        Assert.Contains("dataset small", integer.Summary, StringComparison.OrdinalIgnoreCase);
+
+        var cache = new CpuCacheStressEngine().Run(new StressConfig
+        {
+            Kind = StressKind.Cache,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            DataSet = StressDataSet.Small,
+        }, new Progress<StressSample>(), CancellationToken.None);
+        Assert.NotNull(cache);
+        Assert.Equal(0, cache.Errors);
+        Assert.Contains("dataset small", cache.Summary, StringComparison.OrdinalIgnoreCase);
+
+        var memory = new MemoryStressEngine().Run(new StressConfig
+        {
+            Kind = StressKind.Memory,
+            Duration = TimeSpan.FromSeconds(1),
+            MaxTemperatureC = 0,
+            DataSet = StressDataSet.Small,
+        }, new Progress<StressSample>(), CancellationToken.None);
+        Assert.NotNull(memory);
+        Assert.Equal(0, memory.Errors);
+        Assert.Contains("dataset small", memory.Summary, StringComparison.OrdinalIgnoreCase);
+    }
 }
