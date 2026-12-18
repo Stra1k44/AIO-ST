@@ -109,6 +109,36 @@ public partial class ProfileOption : ObservableObject
     public override string ToString() => Title;
 }
 
+public partial class ScenarioOption : ObservableObject
+{
+    public string Name { get; }
+    public bool IsBuiltIn { get; }
+    public Scenario Data { get; }
+    [ObservableProperty] private string _title;
+    public ScenarioOption(string name, string title, bool isBuiltIn, Scenario data)
+    {
+        Name = name;
+        _title = title;
+        IsBuiltIn = isBuiltIn;
+        Data = data;
+    }
+    public override string ToString() => Title;
+}
+
+public partial class ScenarioStepOption : ObservableObject
+{
+    public int Index { get; }
+    public ScenarioStep Step { get; }
+    [ObservableProperty] private string _title;
+    public ScenarioStepOption(int index, ScenarioStep step, string title)
+    {
+        Index = index;
+        Step = step;
+        _title = title;
+    }
+    public override string ToString() => Title;
+}
+
 public partial class ChartSeriesOption : ObservableObject
 {
     public string Key { get; }
@@ -145,6 +175,8 @@ public partial class StressViewModel : ObservableObject
     public ObservableCollection<DataSetOption> DataSets { get; } = new();
     public ObservableCollection<DurationOption> Durations { get; } = new();
     public ObservableCollection<ProfileOption> Profiles { get; } = new();
+    public ObservableCollection<ScenarioOption> Scenarios { get; } = new();
+    public ObservableCollection<ScenarioStepOption> ScenarioSteps { get; } = new();
     public ObservableCollection<ChartSeriesOption> SeriesOptions { get; } = new();
     public ObservableCollection<string> Logs { get; } = new();
 
@@ -158,6 +190,7 @@ public partial class StressViewModel : ObservableObject
     [ObservableProperty] private string _cycleSecondsText = "60";
     [ObservableProperty] private DurationOption? _selectedDuration;
     [ObservableProperty] private ProfileOption? _selectedProfile;
+    [ObservableProperty] private ScenarioOption? _selectedScenario;
     [ObservableProperty] private string _maxTempText = "90";
     [ObservableProperty] private string _maxGpuTempText = "0";
     [ObservableProperty] private bool _stopOnFirstError;
@@ -168,11 +201,14 @@ public partial class StressViewModel : ObservableObject
 
     private int _threads;
     private bool _suppressProfileApply;
+    private bool _suppressScenarioApply;
+    private Scenario _draftScenario = new();
     private double _runTotalSeconds = 900;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     [NotifyCanExecuteChangedFor(nameof(StartAllCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RunScenarioCommand))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
     private bool _isRunning;
 
@@ -394,6 +430,7 @@ public partial class StressViewModel : ObservableObject
             : Durations.FirstOrDefault(x => !x.IsCustom && x.Minutes == prevDuration) ?? Durations.FirstOrDefault();
 
         BuildProfiles();
+        BuildScenarios();
         // Built-in profile titles are localized: keep the profile name box in sync with the UI language.
         if (SelectedProfile is { IsBuiltIn: true }
             && string.Equals(prevProfileNameText, prevProfileTitle, StringComparison.Ordinal))
@@ -783,6 +820,303 @@ public partial class StressViewModel : ObservableObject
         }
     }
 
+    // ------------------------------------------------------------------ scenarios (playlists)
+
+    private static string ScenariosDir => AppPaths.ScenariosDir;
+
+    private static string LocOr(string key, string fallback)
+    {
+        string value = Loc.Instance[key];
+        return value == key ? fallback : value;
+    }
+
+    private static string KindLabel(string kind)
+    {
+        if (StressKindParser.TryParse(kind, out var k))
+        {
+            string key = "kind_" + k.ToString().ToLowerInvariant();
+            return LocOr(key, k.ToString());
+        }
+        return kind;
+    }
+
+    private static string DescribeScenarioStep(int index, ScenarioStep step)
+    {
+        string fmt = LocOr("stress_scenario_step_fmt", "{0}. {1} — {2} с ({3})");
+        return string.Format(fmt, index + 1, KindLabel(step.Kind), step.DurationSec, step.LoadType);
+    }
+
+    private void BuildScenarios(string? selectName = null)
+    {
+        var prevName = selectName ?? SelectedScenario?.Name;
+        bool autoSelect = false;
+        bool hadSelection = SelectedScenario is not null;
+        _suppressScenarioApply = true;
+        try
+        {
+            Scenarios.Clear();
+            var builtinNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var preset in ScenarioPresets.BuiltIn)
+            {
+                string key = ScenarioPresets.PresetKey(preset.Name);
+                string locTitle = Loc.Instance[key];
+                string title = locTitle == key ? preset.Name : locTitle;
+                builtinNames.Add(preset.Name);
+                Scenarios.Add(new ScenarioOption(preset.Name, title, true, preset));
+            }
+            foreach (var saved in ScenarioStore.LoadAll(ScenariosDir))
+            {
+                if (builtinNames.Contains(saved.Name)) continue;
+                Scenarios.Add(new ScenarioOption(saved.Name, saved.Name, false, saved));
+            }
+
+            if (!string.IsNullOrEmpty(prevName))
+                SelectedScenario = Scenarios.FirstOrDefault(x => string.Equals(x.Name, prevName, StringComparison.OrdinalIgnoreCase));
+            if (SelectedScenario is null)
+            {
+                SelectedScenario = Scenarios.FirstOrDefault();
+                autoSelect = true;
+            }
+        }
+        finally
+        {
+            _suppressScenarioApply = false;
+        }
+
+        if (!hadSelection || autoSelect)
+        {
+            if (SelectedScenario?.Data is not null)
+                ApplyScenario(SelectedScenario.Data);
+        }
+    }
+
+    partial void OnSelectedScenarioChanged(ScenarioOption? value)
+    {
+        if (_suppressScenarioApply || value?.Data is null) return;
+        ApplyScenario(value.Data);
+    }
+
+    private void ApplyScenario(Scenario data)
+    {
+        try
+        {
+            _draftScenario = data.Clone();
+            if (string.IsNullOrWhiteSpace(_draftScenario.Name)) _draftScenario.Name = data.Name;
+            RefreshScenarioSteps();
+        }
+        catch { /* ignore broken scenario */ }
+    }
+
+    private void RefreshScenarioSteps()
+    {
+        ScenarioSteps.Clear();
+        for (int i = 0; i < _draftScenario.Steps.Count; i++)
+        {
+            var step = _draftScenario.Steps[i];
+            ScenarioSteps.Add(new ScenarioStepOption(i, step, DescribeScenarioStep(i, step)));
+        }
+    }
+
+    [RelayCommand]
+    private void AddScenarioStep()
+    {
+        try
+        {
+            if (!TryResolveDurationSeconds(out var sec))
+            {
+                Status = Loc.Instance["stress_bad_duration"];
+                return;
+            }
+            var step = new ScenarioStep
+            {
+                Kind = (SelectedKind?.Kind ?? StressKind.Cpu).ToString(),
+                Mode = (SelectedMode?.Mode ?? StressMode.Normal).ToString(),
+                LoadType = (SelectedLoadType?.LoadType ?? StressLoadType.Steady).ToString(),
+                ThreadMode = (SelectedThreadMode?.Mode ?? StressThreadMode.Auto).ToString(),
+                FixedThreads = int.TryParse(FixedThreadsText, out var ft) && ft > 0 ? ft : 0,
+                StartCycle = int.TryParse(CycleStartText, out var sc) && sc >= 0 ? sc : 0,
+                CycleSeconds = int.TryParse(CycleSecondsText, out var cs) && cs > 0 ? cs : 60,
+                DataSet = (SelectedDataSet?.DataSet ?? StressDataSet.Large).ToString(),
+                DurationSec = sec,
+            };
+            _draftScenario.Steps.Add(step);
+            RefreshScenarioSteps();
+            Status = string.Format(LocOr("stress_scenario_step_added_fmt", "Шаг добавлен: {0} — {1} с"), KindLabel(step.Kind), sec);
+        }
+        catch (Exception ex)
+        {
+            _statusKey = null;
+            Status = string.Format(LocOr("stress_scenario_error_fmt", "Сценарий: {0}"), ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void RemoveScenarioStep(ScenarioStepOption? option)
+    {
+        if (option is null) return;
+        try
+        {
+            if (option.Index >= 0 && option.Index < _draftScenario.Steps.Count)
+                _draftScenario.Steps.RemoveAt(option.Index);
+            else
+                _draftScenario.Steps.Remove(option.Step);
+            RefreshScenarioSteps();
+        }
+        catch { /* ignore */ }
+    }
+
+    [RelayCommand]
+    private void SaveCurrentScenario()
+    {
+        try
+        {
+            var name = (ProfileName ?? string.Empty).Trim();
+            if (name.Length == 0 || ScenarioStore.SafeFileName(name).Length == 0)
+            {
+                _statusKey = null;
+                Status = Loc.Instance["stress_scenario_name_required"];
+                return;
+            }
+            if (_draftScenario.Steps.Count == 0)
+            {
+                _statusKey = null;
+                Status = Loc.Instance["stress_scenario_empty"];
+                return;
+            }
+            _draftScenario.Name = name;
+            ScenarioStore.Save(_draftScenario, ScenariosDir);
+            BuildScenarios(name);
+            _suppressScenarioApply = true;
+            SelectedScenario = Scenarios.FirstOrDefault(x => !x.IsBuiltIn && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+            _suppressScenarioApply = false;
+            _statusKey = null;
+            Status = string.Format(Loc.Instance["stress_scenario_saved_fmt"], name);
+        }
+        catch (Exception ex)
+        {
+            _statusKey = null;
+            Status = string.Format(LocOr("stress_scenario_error_fmt", "Сценарий: {0}"), ex.Message);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    private async Task RunScenarioAsync()
+    {
+        if (IsRunning) return;
+
+        var scenario = _draftScenario;
+        if (scenario is null || scenario.Steps.Count == 0)
+        {
+            _statusKey = null;
+            Status = Loc.Instance["stress_scenario_empty"];
+            return;
+        }
+        if (!TryParseLimit(MaxTempText, out var maxTemp, allowEmpty: false))
+        {
+            Status = Loc.Instance["stress_no_temp"];
+            return;
+        }
+        if (!TryParseLimit(MaxGpuTempText, out var maxGpuTemp, allowEmpty: true))
+        {
+            Status = Loc.Instance["stress_bad_gpu_temp"];
+            return;
+        }
+
+        var steps = scenario.Steps.Where(s => s is not null).Select(s => s.Clone()).ToList();
+        if (steps.Count == 0)
+        {
+            _statusKey = null;
+            Status = Loc.Instance["stress_scenario_empty"];
+            return;
+        }
+
+        var defaults = new StressConfig
+        {
+            MaxTemperatureC = maxTemp,
+            MaxGpuTemperatureC = maxGpuTemp,
+            StopOnFirstError = StopOnFirstError,
+            Threads = _threads,
+        };
+
+        _tempCpu.Clear(); _tempGpu.Clear(); _loadCpu.Clear(); _loadGpu.Clear(); _clockCpu.Clear();
+        ChartUpdated?.Invoke();
+        ResetCurrent();
+        Progress = 0;
+
+        int totalSec = Math.Max(1, steps.Sum(s => Math.Max(1, s.DurationSec)));
+        _runTotalSeconds = totalSec;
+
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        IsRunning = true;
+        AddLog(string.Format(LocOr("stress_scenario_started_fmt", "Сценарий «{0}»: шагов {1}, всего {2} с"),
+            scenario.Name, steps.Count, totalSec));
+
+        try
+        {
+            int doneSec = 0;
+            int done = 0;
+            foreach (var step in steps)
+            {
+                if (ct.IsCancellationRequested) break;
+
+                var kind = StressKindParser.TryParse(step.Kind, out var k) ? k : StressKind.Cpu;
+                var opt = Kinds.FirstOrDefault(o => o.Kind == kind);
+                if (opt is not null) SelectedKind = opt;
+
+                int stepSec = Math.Max(1, step.DurationSec);
+                AddLog(string.Format(LocOr("stress_scenario_step_start_fmt", "[{0}/{1}] {2} — {3} с"),
+                    done + 1, steps.Count, KindLabel(step.Kind), stepSec));
+
+                int offset = doneSec;
+                var progress = new Progress<StressSample>(s => OnScenarioSample(s, offset));
+                var config = step.ToConfig(defaults);
+                var result = await _runner.RunAsync(config, progress, ct);
+                if (result is not null)
+                {
+                    string summary = string.IsNullOrWhiteSpace(result.Summary) ? Loc.Instance["stress_done"] : result.Summary;
+                    AddLog(KindLabel(step.Kind) + ": " + summary);
+                    _lastResult = result;
+                    ApplySummary(result);
+                    AppState.AddStress(result);
+                }
+
+                doneSec += stepSec;
+                done++;
+                Progress = Math.Clamp((double)doneSec / totalSec * 100.0, 0, 100);
+            }
+
+            if (!ct.IsCancellationRequested)
+            {
+                Progress = 100;
+                SetStatusKey("stress_done");
+                AddLog(string.Format(LocOr("stress_scenario_done_fmt", "Сценарий «{0}» завершён: шагов {1}"),
+                    scenario.Name, done));
+            }
+            else
+            {
+                SetStatusKey("stress_cancelled");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatusKey("stress_cancelled");
+            AddLog(Status);
+        }
+        catch (Exception ex)
+        {
+            _statusKey = null;
+            Status = string.Format(LocOr("stress_scenario_error_fmt", "Сценарий: {0}"), ex.Message);
+            AddLog(Status);
+        }
+        finally
+        {
+            IsRunning = false;
+            try { _cts?.Dispose(); } catch { }
+            _cts = null;
+        }
+    }
+
     private bool CanStart() => !IsRunning;
     private bool CanStop() => IsRunning;
 
@@ -1105,7 +1439,24 @@ public partial class StressViewModel : ObservableObject
     private void OnSample(StressSample s)
     {
         if (s is null) return;
+        ApplySample(s);
 
+        var totalSec = _runTotalSeconds;
+        if (totalSec <= 0 && SelectedDuration is { IsCustom: false }) totalSec = SelectedDuration.TotalSeconds;
+        if (totalSec > 0 && s.Seconds >= 0)
+            Progress = Math.Clamp(s.Seconds / totalSec * 100.0, 0, 100);
+    }
+
+    private void OnScenarioSample(StressSample s, double offsetSeconds)
+    {
+        if (s is null) return;
+        ApplySample(s);
+        if (_runTotalSeconds > 0 && s.Seconds >= 0)
+            Progress = Math.Clamp((offsetSeconds + s.Seconds) / _runTotalSeconds * 100.0, 0, 100);
+    }
+
+    private void ApplySample(StressSample s)
+    {
         CurTemp = $"{s.CpuTempC.ToString("0.0", CultureInfo.CurrentCulture)} °C";
         CurLoad = $"{s.CpuLoadPct.ToString("0", CultureInfo.CurrentCulture)} %";
         CurClock = $"{s.CpuClockMhz.ToString("0", CultureInfo.CurrentCulture)} MHz";
@@ -1131,11 +1482,6 @@ public partial class StressViewModel : ObservableObject
             }
         }
         catch { }
-
-        var totalSec = _runTotalSeconds;
-        if (totalSec <= 0 && SelectedDuration is { IsCustom: false }) totalSec = SelectedDuration.TotalSeconds;
-        if (totalSec > 0 && s.Seconds >= 0)
-            Progress = Math.Clamp(s.Seconds / totalSec * 100.0, 0, 100);
 
         ChartUpdated?.Invoke();
     }

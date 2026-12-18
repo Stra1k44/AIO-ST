@@ -123,7 +123,7 @@ internal static class ThermalMonitor
     }
 }
 
-internal static class ResultBuilder
+public static class ResultBuilder
 {
     public static string KindLabel(StressKind kind) => kind switch
     {
@@ -194,6 +194,10 @@ internal static class ResultBuilder
             if (s.CpuClockMhz > 0) { sumClock += s.CpuClockMhz; nClock++; }
         }
 
+        // Детектор троттлинга: один проход по сэмплам, отсутствие Clock/Temp безопасно.
+        var throttling = new ThrottlingDetector();
+        throttling.ObserveRange(samples);
+
         var r = new StressResult
         {
             Kind = kind,
@@ -213,9 +217,15 @@ internal static class ResultBuilder
             LoadType = loadType,
             ThreadMode = threadMode,
             DataSet = dataSet,
-            CoreCycling = coreCycling ?? ""
+            CoreCycling = coreCycling ?? "",
+            ThrottlingDetected = throttling.Detected,
+            ThrottlingEvents = throttling.Count,
+            ThrottlingSummary = throttling.Detected ? throttling.BuildSummary() : ""
         };
-        r.Summary = summaryOverride ?? BuildSummary(kind, r, effectiveThreads);
+        string summary = summaryOverride ?? BuildSummary(kind, r, effectiveThreads);
+        if (r.ThrottlingDetected && !summary.Contains("throttling:", StringComparison.OrdinalIgnoreCase))
+            summary += $", throttling: {r.ThrottlingEvents} event(s)";
+        r.Summary = summary;
         return r;
     }
 
@@ -236,6 +246,7 @@ internal static class ResultBuilder
         if (threadNote.Length > 0) parts.Add(threadNote);
         string dataNote = StressDataSetInfo.Note(r.DataSet);
         if (dataNote.Length > 0) parts.Add(dataNote);
+        if (r.ThrottlingDetected) parts.Add($"throttling: {r.ThrottlingEvents} event(s)");
         return $"{KindLabel(kind)}: {string.Join(", ", parts)}";
     }
 

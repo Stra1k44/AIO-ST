@@ -21,6 +21,9 @@ public static class AppPaths
     /// <summary>Benchmark history: <see cref="LogDir"/>\benchmarks.</summary>
     public static string BenchmarksDir => Path.Combine(LogDir, "benchmarks");
 
+    /// <summary>Saved stress scenarios (playlists): <see cref="LogDir"/>/scenarios.</summary>
+    public static string ScenariosDir => Path.Combine(LogDir, "scenarios");
+
     private static string Resolve()
     {
         string baseDir = AppContext.BaseDirectory;

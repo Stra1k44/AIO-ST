@@ -124,6 +124,12 @@ internal static class Program
         --load <тип>       steady | variable (по умолчанию steady); variable — цикличная нагрузка
                            как Variable в OCCT: цикл 4 с = 3 с 100% → 1 с спад/пауза ~15%
         --json             результат в JSON (поля threadMode, dataset, coreCycling и др.)
+  stress --scenario <имя|path.json> [--seconds N] [--max-temp C] [--json]
+                                          сценарий (плейлист) стресса: шаги выполняются последовательно,
+                                          по строке итога на шаг и общая сводка; --seconds переопределяет
+                                          длительность каждого шага; имя ищется среди встроенных пресетов
+                                          (Игра, Рендер, Компиляция, Стресс-микс) и сохранённых сценариев
+  stress --scenarios                      список встроенных сценариев
   report --out <path> [--stress cpu:60] [--format md|html|json|pdf] [--ai]
   report --compare A.json B.json [--out compare.html]
   report --certificate [--stress cpu:60] --out cert.pdf

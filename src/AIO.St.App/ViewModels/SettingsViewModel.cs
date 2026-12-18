@@ -103,6 +103,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         finally { _syncingWebDashToken = false; }
         RefreshWebDash();
+        InitAutoRun();
         _initialized = true;
     }
 
@@ -260,6 +261,7 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(BackupExportText));
         OnPropertyChanged(nameof(BackupImportText));
         OnPropertyChanged(nameof(BackupRestartHint));
+        RaiseAutoRunTexts();
         if (_initialized) Status = Loc.Instance["settings_saved"];
     }
 
@@ -454,5 +456,116 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(BackupExportText));
         OnPropertyChanged(nameof(BackupImportText));
         OnPropertyChanged(nameof(BackupRestartHint));
+        RaiseAutoRunTexts();
+    }
+
+    // ---- Scheduled night auto-run (Windows Task Scheduler) ----
+
+    public string AutoRunTitle => Tr("settings_autorun_title", "Авто-прогон по расписанию", "Scheduled auto-run");
+    public string AutoRunEnableText => Tr("settings_autorun_enable", "Включить ночной авто-прогон", "Enable nightly auto-run");
+    public string AutoRunTimeLabel => Tr("settings_autorun_time", "Время запуска (ЧЧ:ММ)", "Start time (HH:MM)");
+    public string AutoRunApplyText => Tr("settings_autorun_apply", "Применить", "Apply");
+    public string AutoRunHint => Tr("settings_autorun_hint",
+        "Ежедневно в указанное время AIO-ST запустится без окна: стресс-тест CPU → ОЗУ → GPU → диск, затем HTML/JSON-отчёты и уведомление. Задача создаётся в Планировщике заданий Windows («AIO-ST Autotest»).",
+        "Every day at the set time AIO-ST starts without a window: CPU → Memory → GPU → Disk stress, then HTML/JSON reports and a notification. Creates the Windows Task Scheduler task \"AIO-ST Autotest\".");
+    public string AutoRunStateOnFormat => Tr("settings_autorun_state_on", "Задача создана — ежедневно в {0}", "Task created — daily at {0}");
+    public string AutoRunStateOff => Tr("settings_autorun_state_off", "Задача не создана", "Task not created");
+    public string AutoRunInvalidTime => Tr("settings_autorun_invalid_time", "Укажите время в формате ЧЧ:ММ (00:00–23:59)", "Enter the time as HH:MM (00:00–23:59)");
+    public string AutoRunCreatedFormat => Tr("settings_autorun_created", "Задача создана: ежедневно в {0}", "Task created: daily at {0}");
+    public string AutoRunRemoved => Tr("settings_autorun_removed", "Задача удалена", "Task removed");
+    public string AutoRunAbsent => Tr("settings_autorun_absent", "Задача не создана", "No scheduled task");
+    public string AutoRunErrorFormat => Tr("settings_autorun_error", "Ошибка планировщика: {0}", "Scheduler error: {0}");
+
+    [ObservableProperty] private bool _autoRunEnabled;
+    [ObservableProperty] private string _autoRunTime = AutoRunService.DefaultTime;
+    [ObservableProperty] private string _autoRunState = string.Empty;
+
+    /// <summary>Restores the scheduled task state (present + start time) when Settings loads.</summary>
+    private void InitAutoRun()
+    {
+        bool present = false;
+        try { present = AutoRunService.IsTaskPresent(); } catch { }
+        string time = AutoRunService.DefaultTime;
+        if (present)
+        {
+            try
+            {
+                if (AutoRunService.TryGetTaskTime(out var parsed, out _)) time = parsed;
+            }
+            catch { }
+        }
+        AutoRunEnabled = present;
+        AutoRunTime = time;
+        AutoRunState = present
+            ? string.Format(CultureInfo.CurrentCulture, AutoRunStateOnFormat, time)
+            : AutoRunStateOff;
+    }
+
+    [RelayCommand]
+    private void ApplyAutoRun()
+    {
+        if (AutoRunEnabled)
+        {
+            if (!AutoRunService.TryParseTime(AutoRunTime, out var normalized))
+            {
+                Status = AutoRunInvalidTime;
+                AutoRunState = AutoRunInvalidTime;
+                return;
+            }
+            AutoRunTime = normalized;
+            if (AutoRunService.CreateOrUpdateTask(normalized, out var error))
+            {
+                Status = string.Format(CultureInfo.CurrentCulture, AutoRunCreatedFormat, normalized);
+                AutoRunState = string.Format(CultureInfo.CurrentCulture, AutoRunStateOnFormat, normalized);
+                AutoRunEnabled = true;
+            }
+            else
+            {
+                Status = string.Format(CultureInfo.CurrentCulture, AutoRunErrorFormat, error);
+                bool present = AutoRunService.IsTaskPresent();
+                AutoRunEnabled = present;
+                AutoRunState = present
+                    ? string.Format(CultureInfo.CurrentCulture, AutoRunStateOnFormat, AutoRunTime)
+                    : AutoRunStateOff;
+            }
+        }
+        else
+        {
+            if (AutoRunService.RemoveTask(out var error))
+            {
+                Status = AutoRunRemoved;
+                AutoRunState = AutoRunStateOff;
+            }
+            else if (!AutoRunService.IsTaskPresent())
+            {
+                Status = AutoRunAbsent;
+                AutoRunState = AutoRunStateOff;
+            }
+            else
+            {
+                Status = string.Format(CultureInfo.CurrentCulture, AutoRunErrorFormat, error);
+                AutoRunState = string.Format(CultureInfo.CurrentCulture, AutoRunStateOnFormat, AutoRunTime);
+            }
+        }
+    }
+
+    private void RaiseAutoRunTexts()
+    {
+        OnPropertyChanged(nameof(AutoRunTitle));
+        OnPropertyChanged(nameof(AutoRunEnableText));
+        OnPropertyChanged(nameof(AutoRunTimeLabel));
+        OnPropertyChanged(nameof(AutoRunApplyText));
+        OnPropertyChanged(nameof(AutoRunHint));
+        OnPropertyChanged(nameof(AutoRunStateOnFormat));
+        OnPropertyChanged(nameof(AutoRunStateOff));
+        OnPropertyChanged(nameof(AutoRunInvalidTime));
+        OnPropertyChanged(nameof(AutoRunCreatedFormat));
+        OnPropertyChanged(nameof(AutoRunRemoved));
+        OnPropertyChanged(nameof(AutoRunAbsent));
+        OnPropertyChanged(nameof(AutoRunErrorFormat));
+        if (AutoRunEnabled)
+            AutoRunState = string.Format(CultureInfo.CurrentCulture, AutoRunStateOnFormat, AutoRunTime);
+        else if (!string.IsNullOrEmpty(AutoRunState))
+            AutoRunState = AutoRunStateOff;
     }
 }

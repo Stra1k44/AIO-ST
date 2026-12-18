@@ -45,6 +45,27 @@ internal static class StressCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
+
+        if (map.Has("scenarios"))
+        {
+            map.RejectUnknown("scenarios");
+            map.ExpectFlag("scenarios");
+            if (map.Positional.Count > 0)
+            {
+                map.Errors.Add($"лишний аргумент '{map.Positional[0]}'");
+            }
+            if (map.Errors.Count > 0)
+            {
+                return Cli.UsageError(map);
+            }
+            return RunScenarioList();
+        }
+
+        if (map.Has("scenario"))
+        {
+            return RunScenarioCommand(map);
+        }
+
         map.RejectUnknown("kind", "seconds", "threads", "max-temp", "instr", "json", "mode", "load",
             "thread-mode", "start-cycle", "cycle-seconds", "dataset");
         map.ExpectFlag("json");
@@ -384,6 +405,212 @@ internal static class StressCommand
         return Cli.Ok;
     }
 
+    /// <summary>stress --scenarios: список встроенных сценариев.</summary>
+    private static int RunScenarioList()
+    {
+        Console.WriteLine("Встроенные сценарии стресса:");
+        foreach (var s in ScenarioPresets.BuiltIn)
+        {
+            Console.WriteLine("  " + s.Name + " — " + string.Join(" → ", s.Steps.Select(DescribeStep)));
+        }
+        Console.WriteLine();
+        Console.WriteLine("Запуск: aio-st stress --scenario \"Имя или путь.json\" [--seconds N] [--max-temp C] [--json]");
+        return Cli.Ok;
+    }
+
+    /// <summary>stress --scenario name|path.json [--seconds N] [--max-temp C] [--json]: шаги последовательно.</summary>
+    private static int RunScenarioCommand(ArgMap map)
+    {
+        map.RejectUnknown("scenario", "seconds", "json", "max-temp");
+        map.ExpectFlag("json");
+
+        var scenarioRef = map.GetString("scenario");
+        var secondsOverride = map.GetDouble("seconds", 0.5, 86400);
+        var maxTemp = map.GetDouble("max-temp", 0, 150);
+        if (map.Positional.Count > 0)
+        {
+            map.Errors.Add($"лишний аргумент '{map.Positional[0]}'");
+        }
+        if (map.Errors.Count > 0)
+        {
+            return Cli.UsageError(map);
+        }
+
+        var scenario = ScenarioStore.Resolve(scenarioRef);
+        if (scenario is null)
+        {
+            return Cli.Fail(Cli.ArgError,
+                $"сценарий '{scenarioRef}' не найден (встроенные: " +
+                string.Join(", ", ScenarioPresets.BuiltIn.Select(s => s.Name)) +
+                "; сохранённые: " + ScenarioStore.DefaultDirectory + ")" + Environment.NewLine +
+                "Подсказка: aio-st stress --scenarios");
+        }
+
+        if (scenario.Steps is null || scenario.Steps.Count == 0)
+        {
+            return Cli.Fail(Cli.ArgError, $"сценарий '{scenario.Name}' не содержит шагов");
+        }
+
+        if (secondsOverride.HasValue)
+        {
+            int sec = Math.Max(1, (int)Math.Round(secondsOverride.Value));
+            foreach (var step in scenario.Steps)
+            {
+                if (step is not null) step.DurationSec = sec;
+            }
+        }
+
+        var defaults = new StressConfig();
+        if (maxTemp.HasValue) defaults.MaxTemperatureC = maxTemp.Value;
+
+        var json = map.Has("json");
+        ISensorService? sensors = null;
+        try
+        {
+            try
+            {
+                sensors = new SensorService();
+                sensors.Open();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("WARN: датчики недоступны: " + ex.Message);
+                SafeDispose(sensors);
+                sensors = null;
+            }
+
+            if (!json)
+            {
+                Console.WriteLine("AIO-ST stress: сценарий «" + scenario.Name + "» — шагов " +
+                                  scenario.Steps.Count.ToString(CultureInfo.InvariantCulture) +
+                                  ", всего " + scenario.Steps.Sum(s => s?.DurationSec ?? 0).ToString(CultureInfo.InvariantCulture) + " с");
+                foreach (var st in scenario.Steps)
+                {
+                    Console.WriteLine("  " + DescribeStep(st));
+                }
+                Console.WriteLine("Ctrl+C — досрочная остановка.");
+            }
+
+            var runner = new StressTestRunner(sensors!);
+            var scenarioRunner = new ScenarioRunner(runner);
+            using var cts = new CancellationTokenSource();
+            ConsoleCancelEventHandler handler = (_, e) =>
+            {
+                e.Cancel = true;
+                try
+                {
+                    cts.Cancel();
+                    Console.Error.WriteLine("Отмена по Ctrl+C...");
+                }
+                catch
+                {
+                    // Консоль недоступна — игнорируем.
+                }
+            };
+
+            int total = scenario.Steps.Count;
+            ConsoleProgress? progress = json ? null : new ConsoleProgress(false);
+
+            Console.CancelKeyPress += handler;
+            ScenarioRunSummary summary;
+            try
+            {
+                summary = scenarioRunner.RunAsync(
+                    scenario,
+                    progress,
+                    defaults,
+                    stepStarted: (i, count, step) =>
+                    {
+                        if (json) return;
+                        Console.WriteLine();
+                        Console.WriteLine("=== [" + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" +
+                                          count.ToString(CultureInfo.InvariantCulture) + "] " +
+                                          DescribeKind(step.ToConfig(defaults).Kind) + " — " +
+                                          step.DurationSec.ToString(CultureInfo.InvariantCulture) + " с (" +
+                                          step.Mode + ", " + step.LoadType + ", потоки: " + step.ThreadMode +
+                                          ", dataset: " + step.DataSet + ") ===");
+                    },
+                    stepFinished: (i, stepResult) =>
+                    {
+                        if (json) return;
+                        progress?.FlushLine();
+                        Console.WriteLine("Итог " + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" +
+                                          total.ToString(CultureInfo.InvariantCulture) + " [" +
+                                          DescribeKind(stepResult.Kind) + "]: " + Output.Text(stepResult.Summary) +
+                                          (stepResult.Result is not null ? " (ошибок " + stepResult.Result.Errors.ToString(CultureInfo.InvariantCulture) + ")" : ""));
+                    },
+                    ct: cts.Token).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                Console.CancelKeyPress -= handler;
+            }
+
+            int totalErrors = summary.TotalErrors;
+            string text = "Сценарий «" + scenario.Name + "»: шагов " + summary.Steps.Count.ToString(CultureInfo.InvariantCulture) +
+                          ", ошибок " + totalErrors.ToString(CultureInfo.InvariantCulture);
+
+            if (json)
+            {
+                var steps = new List<Dictionary<string, object?>>();
+                foreach (var sr in summary.Steps)
+                {
+                    steps.Add(new Dictionary<string, object?>
+                    {
+                        ["index"] = sr.Index,
+                        ["kind"] = sr.Step.Kind,
+                        ["mode"] = sr.Step.Mode,
+                        ["loadType"] = sr.Step.LoadType,
+                        ["threadMode"] = sr.Step.ThreadMode,
+                        ["dataset"] = sr.Step.DataSet,
+                        ["durationSec"] = sr.Step.DurationSec,
+                        ["errors"] = sr.Errors,
+                        ["summary"] = sr.Summary,
+                        ["result"] = sr.Result is not null ? Project(sr.Result) : null,
+                    });
+                }
+                Console.WriteLine(Cli.ToJson(new Dictionary<string, object?>
+                {
+                    ["scenario"] = scenario.Name,
+                    ["cancelled"] = summary.Cancelled,
+                    ["totalErrors"] = totalErrors,
+                    ["summary"] = text,
+                    ["steps"] = steps,
+                }));
+            }
+            else
+            {
+                Console.WriteLine();
+                Console.WriteLine("--- Сводка ---");
+                foreach (var sr in summary.Steps)
+                {
+                    Console.WriteLine("  " + (sr.Index + 1).ToString(CultureInfo.InvariantCulture) + ". " +
+                                      DescribeKind(sr.Kind) + " — ошибок " + sr.Errors.ToString(CultureInfo.InvariantCulture) +
+                                      (string.IsNullOrEmpty(sr.Error) ? "" : " — " + sr.Error));
+                }
+                Console.WriteLine(text);
+            }
+
+            return Cli.Ok;
+        }
+        finally
+        {
+            SafeDispose(sensors);
+        }
+    }
+
+    private static string DescribeStep(ScenarioStep step)
+    {
+        if (step is null) return "?";
+        StressKindParser.TryParse(step.Kind, out var kind);
+        string text = DescribeKind(kind) + " " + step.DurationSec.ToString(CultureInfo.InvariantCulture) + " с";
+        if (!string.Equals(step.LoadType, "Steady", StringComparison.OrdinalIgnoreCase))
+            text += " (" + step.LoadType + ")";
+        if (!string.Equals(step.Mode, "Normal", StringComparison.OrdinalIgnoreCase))
+            text += " [" + step.Mode + "]";
+        return text;
+    }
+
     private static string ThreadsText(StressConfig config)
     {
         if (config.ThreadMode == StressThreadMode.CoreCycling)
@@ -463,6 +690,9 @@ internal static class StressCommand
             ["threadMode"] = result.ThreadMode.ToString(),
             ["dataset"] = result.DataSet.ToString(),
             ["coreCycling"] = result.CoreCycling ?? "",
+            ["throttlingDetected"] = result.ThrottlingDetected,
+            ["throttlingEvents"] = result.ThrottlingEvents,
+            ["throttlingSummary"] = result.ThrottlingSummary ?? "",
             ["summary"] = result.Summary ?? "",
         };
     }
@@ -491,8 +721,29 @@ internal static class StressCommand
         var unit = string.IsNullOrEmpty(result.ThroughputUnit) ? "" : " " + result.ThroughputUnit;
         Console.WriteLine("Пропускная способность: " + Output.Num(result.ThroughputAvg, "0.##") + unit);
         Console.WriteLine("Остановлен по температуре: " + (result.StoppedByTemperature ? "да" : "нет"));
+        Console.WriteLine("Троттлинг:              " + FormatThrottling(result));
         Console.WriteLine("Сэмплов:                " + (result.Samples != null ? result.Samples.Count : 0).ToString(CultureInfo.InvariantCulture));
         Console.WriteLine("Итог:                   " + Output.Text(result.Summary));
+    }
+
+    /// <summary>Строка CLI про троттлинг: «да — 3 события, ...» или «нет».</summary>
+    private static string FormatThrottling(StressResult result)
+    {
+        if (!result.ThrottlingDetected)
+        {
+            return "нет";
+        }
+        string details = (result.ThrottlingSummary ?? "").Trim();
+        const string prefix = "троттлинг:";
+        if (details.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            details = details.Substring(prefix.Length).TrimStart();
+        }
+        if (details.Length == 0)
+        {
+            details = result.ThrottlingEvents.ToString(CultureInfo.InvariantCulture) + " событий";
+        }
+        return "да — " + details;
     }
 
     /// <summary>Краткий вывод прогресса: одна строка в секунду.</summary>

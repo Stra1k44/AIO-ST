@@ -120,6 +120,46 @@
                 </StackPanel>
             </Border>
 
+            <!-- Scenario (playlist) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{Binding [stress_scenario_title], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource H2}" />
+                    <WrapPanel Margin="0,0,0,4">
+                        <StackPanel Margin="0,0,18,10">
+                            <TextBlock Text="{Binding [stress_scenario_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox Width="220" ItemsSource="{Binding Scenarios}" DisplayMemberPath="Title"
+                                      SelectedItem="{Binding SelectedScenario, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,10">
+                            <Button Content="{Binding [stress_scenario_run], Source={x:Static loc:Loc.Instance}}"
+                                    Style="{StaticResource AccentButton}" Command="{Binding RunScenarioCommand}" Margin="0,0,8,0" MinWidth="140" />
+                            <Button Content="{Binding [stress_scenario_save], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding SaveCurrentScenarioCommand}" Margin="0,0,8,0" />
+                            <Button Content="{Binding [stress_scenario_add_step], Source={x:Static loc:Loc.Instance}}"
+                                    Command="{Binding AddScenarioStepCommand}" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding [stress_scenario_hint], Source={x:Static loc:Loc.Instance}}"
+                               Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding ScenarioSteps}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Content="{Binding [stress_scenario_remove], Source={x:Static loc:Loc.Instance}}"
+                                            Command="{Binding DataContext.RemoveScenarioStepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- Chart -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                 <StackPanel>

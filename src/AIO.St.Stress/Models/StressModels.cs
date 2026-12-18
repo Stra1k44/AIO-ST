@@ -209,6 +209,9 @@ public sealed class StressResult
     public StressThreadMode ThreadMode = StressThreadMode.Auto;
     public StressDataSet DataSet = StressDataSet.Large;
     public string CoreCycling = "";               // "0 -> 1 -> 2" для CoreCycling, иначе пусто
+    public bool ThrottlingDetected;               // обнаружен ли троттлинг по сэмплам
+    public int ThrottlingEvents;                  // число событий троттлинга
+    public string ThrottlingSummary = "";         // «троттлинг: 3 события, частота 4900→3850 МГц, 78 °C»
     public string Summary = "";
 }
 
