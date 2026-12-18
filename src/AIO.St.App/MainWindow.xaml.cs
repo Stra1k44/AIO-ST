@@ -20,7 +20,6 @@ public partial class MainWindow : Window
     private readonly AlertsService _alerts;
     private readonly DispatcherTimer _trayTimer;
     private OsdWindow? _osd;
-    private WidgetWindow? _widget;
 
     public MainWindow()
     {
@@ -58,6 +57,7 @@ public partial class MainWindow : Window
         TrayIcon.TrayRightMouseDown += OnTrayRightMouseDown;
 
         // Restore the desktop widget state from the previous session (widget.json).
+        WidgetHost.Attach(_sensors);
         AppSettings.LoadWidgetSettings();
         Loaded += OnMainWindowLoaded;
 
@@ -66,16 +66,7 @@ public partial class MainWindow : Window
 
     private void OnMainWindowLoaded(object sender, RoutedEventArgs e)
     {
-        if (AppSettings.WidgetEnabled && _widget is null)
-        {
-            try
-            {
-                _widget = new WidgetWindow(_sensors);
-                _widget.Closed += (_, _) => _widget = null;
-                _widget.Show();
-            }
-            catch { }
-        }
+        WidgetHost.ShowIfEnabled();
     }
 
     private void OnTrayTimerTick(object? sender, EventArgs e) => UpdateTrayTooltip();
@@ -159,28 +150,15 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void ToggleWidget()
+    private void ToggleWidget() => WidgetHost.Toggle();
+
+    /// <summary>Widget gear button / tray: bring the main window up on the Settings page.</summary>
+    public void ShowSettingsPage()
     {
         try
         {
-            if (_widget is null)
-            {
-                _widget = new WidgetWindow(_sensors);
-                _widget.Closed += (_, _) => _widget = null;
-                _widget.Show();
-                AppSettings.WidgetEnabled = true;
-            }
-            else if (_widget.IsVisible)
-            {
-                _widget.Hide();
-                AppSettings.WidgetEnabled = false;
-            }
-            else
-            {
-                _widget.Show();
-                AppSettings.WidgetEnabled = true;
-            }
-            AppSettings.SaveWidgetSettings();
+            ShowFromTray();
+            _viewModel.NavigateCommand.Execute("Settings");
         }
         catch { }
     }
@@ -314,7 +292,7 @@ public partial class MainWindow : Window
         try { _trayTimer.Tick -= OnTrayTimerTick; } catch { }
         try { _alerts.Stop(); _alerts.Dispose(); } catch { }
         try { _osd?.Close(); _osd = null; } catch { }
-        try { _widget?.Close(); _widget = null; } catch { }
+        try { WidgetHost.Close(); } catch { }
         try { TrayIcon.Dispose(); } catch { }
 
         try

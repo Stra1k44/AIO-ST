@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Media;
@@ -8,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
+using AIO.St.Core.Models;
 using AIO.St.Core.Services;
 using QRCoder;
 
@@ -29,15 +31,81 @@ public partial class PollIntervalOption : ObservableObject
     public override string ToString() => Title;
 }
 
+/// <summary>Widget size preset (scale factor: small 0.85, normal 1.0, large 1.25).</summary>
+public partial class WidgetSizeOption : ObservableObject
+{
+    public double Scale { get; }
+    [ObservableProperty] private string _title;
+    public WidgetSizeOption(double scale, string title) { Scale = scale; _title = title; }
+    public override string ToString() => Title;
+}
+
+/// <summary>Widget text color swatch (hex + preview brush).</summary>
+public partial class WidgetColorOption : ObservableObject
+{
+    public string Hex { get; }
+    public string Key { get; }
+    public string RuFallback { get; }
+    public string EnFallback { get; }
+    public SolidColorBrush Brush { get; }
+    [ObservableProperty] private string _title;
+
+    public WidgetColorOption(string hex, string key, string ru, string en, string title)
+    {
+        Hex = hex;
+        Key = key;
+        RuFallback = ru;
+        EnFallback = en;
+        _title = title;
+        var brush = new SolidColorBrush(ParseColor(hex));
+        brush.Freeze();
+        Brush = brush;
+    }
+
+    private static Color ParseColor(string hex)
+    {
+        try
+        {
+            if (ColorConverter.ConvertFromString(hex) is Color c) return c;
+        }
+        catch { }
+        return Colors.White;
+    }
+
+    public override string ToString() => Title;
+}
+
+/// <summary>One sensor row in the widget sensor picker (checkbox).</summary>
+public partial class WidgetSensorOption : ObservableObject
+{
+    public string Id { get; }
+    public string Label { get; }
+    [ObservableProperty] private bool _isSelected;
+
+    public event Action<WidgetSensorOption>? Changed;
+
+    public WidgetSensorOption(string id, string label)
+    {
+        Id = id;
+        Label = label;
+    }
+
+    partial void OnIsSelectedChanged(bool value) => Changed?.Invoke(this);
+
+    public override string ToString() => Label;
+}
+
 public partial class SettingsViewModel : ObservableObject
 {
     private readonly ILocalizer _localizer;
     private bool _initialized;
     private bool _syncingLimitText;
     private bool _syncingWebDashToken;
+    private bool _syncingWidget;
 
     public LanguageOption[] Languages { get; }
     public PollIntervalOption[] PollIntervals { get; }
+    public WidgetSizeOption[] WidgetSizes { get; }
 
     public string PollLabel => Loc.Instance["settings_poll_label"];
 
@@ -72,6 +140,38 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _webDashTokenEnabled;
     [ObservableProperty] private ImageSource? _webDashQrImage;
 
+    // ---- Desktop widget card ----
+    public ObservableCollection<WidgetColorOption> WidgetColors { get; } = new();
+    public ObservableCollection<WidgetSensorOption> WidgetSensorOptions { get; } = new();
+
+    [ObservableProperty] private WidgetSizeOption? _selectedWidgetSize;
+    [ObservableProperty] private WidgetColorOption? _selectedWidgetColor;
+    [ObservableProperty] private double _widgetOpacity = AppSettings.DefaultWidgetOpacity;
+    private bool _widgetSensorsLoading;
+
+    public string WidgetTitle => Tr("settings_widget_title", "Виджет", "Widget");
+    public string WidgetMetricsLabel => Tr("settings_widget_metrics", "Показывать", "Show");
+    public string WidgetSensorsLabel => Tr("settings_widget_sensors", "Датчики", "Sensors");
+    public string WidgetSizeLabel => Tr("settings_widget_size", "Размер", "Size");
+    public string WidgetOpacityLabel => Tr("settings_widget_opacity", "Прозрачность фона, %", "Background opacity, %");
+    public string WidgetColorLabel => Tr("settings_widget_color", "Цвет цифр", "Value color");
+    public string WidgetSelectedCountText => string.Format(
+        CultureInfo.CurrentCulture,
+        Tr("settings_widget_selected", "Выбрано {0}/{1}", "Selected {0}/{1}"),
+        WidgetSensorOptions.Count(o => o.IsSelected),
+        WidgetSensors.MaxItems);
+    public string WidgetToggleText => WidgetHost.IsVisible
+        ? Tr("settings_widget_toggle_hide", "Скрыть виджет", "Hide widget")
+        : Tr("settings_widget_toggle_show", "Показать виджет", "Show widget");
+    public string WidgetHint => Tr("settings_widget_hint_v2",
+        "Датчики, размер, прозрачность и цвет применяются к виджету сразу, без перезапуска.",
+        "Sensors, size, opacity and color apply to the widget immediately, without restart.");
+
+    private string WidgetLimitText => Tr("settings_widget_limit",
+        "Можно выбрать не более {0} датчиков", "You can select at most {0} sensors");
+    private string WidgetMinOneText => Tr("settings_widget_min_one",
+        "На виджете должен остаться хотя бы один датчик", "At least one sensor must stay on the widget");
+
     public SettingsViewModel(ILocalizer localizer)
     {
         _localizer = localizer;
@@ -104,7 +204,204 @@ public partial class SettingsViewModel : ObservableObject
         finally { _syncingWebDashToken = false; }
         RefreshWebDash();
         InitAutoRun();
+        WidgetSizes = new[]
+        {
+            new WidgetSizeOption(0.85, Tr("settings_widget_size_small", "Маленький", "Small")),
+            new WidgetSizeOption(1.0, Tr("settings_widget_size_normal", "Обычный", "Normal")),
+            new WidgetSizeOption(1.25, Tr("settings_widget_size_large", "Крупный", "Large"))
+        };
+        InitWidgetColors();
+        InitWidgetSettings();
+        try { WidgetHost.VisibilityChanged += OnWidgetVisibilityChanged; } catch { }
         _initialized = true;
+        _ = LoadWidgetSensorsAsync();
+    }
+
+    private void OnWidgetVisibilityChanged()
+    {
+        try { OnPropertyChanged(nameof(WidgetToggleText)); } catch { }
+    }
+
+    private void InitWidgetColors()
+    {
+        WidgetColors.Clear();
+        WidgetColors.Add(CreateColor("#FFFFFF", "widget_color_white", "Белый", "White"));
+        WidgetColors.Add(CreateColor("#8FD3FF", "widget_color_lightblue", "Голубой", "Light blue"));
+        WidgetColors.Add(CreateColor("#9BE6A8", "widget_color_green", "Зелёный", "Green"));
+        WidgetColors.Add(CreateColor("#FFD54F", "widget_color_yellow", "Жёлтый", "Yellow"));
+        WidgetColors.Add(CreateColor("#FFA23D", "widget_color_orange", "Оранжевый", "Orange"));
+        WidgetColors.Add(CreateColor("#FF6B6B", "widget_color_red", "Красный", "Red"));
+        WidgetColors.Add(CreateColor("#FF8FD0", "widget_color_pink", "Розовый", "Pink"));
+        WidgetColors.Add(CreateColor("#B39DFF", "widget_color_lavender", "Сиреневый", "Lavender"));
+    }
+
+    private static WidgetColorOption CreateColor(string hex, string key, string ru, string en) =>
+        new(hex, key, ru, en, Tr(key, ru, en));
+
+    /// <summary>Loads size/opacity/color of the widget from AppSettings into the card controls.</summary>
+    private void InitWidgetSettings()
+    {
+        _syncingWidget = true;
+        try
+        {
+            double scale = AppSettings.ClampWidgetScale(AppSettings.WidgetScale);
+            SelectedWidgetSize = WidgetSizes.OrderBy(o => Math.Abs(o.Scale - scale)).First();
+            WidgetOpacity = AppSettings.ClampWidgetOpacity(AppSettings.WidgetOpacity);
+            string hex = AppSettings.NormalizeWidgetTextColor(AppSettings.WidgetTextColor);
+            var color = WidgetColors.FirstOrDefault(c => string.Equals(c.Hex, hex, StringComparison.OrdinalIgnoreCase));
+            if (color is null)
+            {
+                color = new WidgetColorOption(hex, string.Empty, hex, hex, hex);
+                WidgetColors.Add(color);
+            }
+            SelectedWidgetColor = color;
+        }
+        finally { _syncingWidget = false; }
+    }
+
+    /// <summary>Refreshes sensors and rebuilds the widget sensor checkbox list (async, never throws).</summary>
+    private async Task LoadWidgetSensorsAsync()
+    {
+        if (_widgetSensorsLoading) return;
+        _widgetSensorsLoading = true;
+        try
+        {
+            var items = await Task.Run(() => WidgetHost.ReadSensors());
+            if (items is null || items.Count == 0) return;
+            ApplyWidgetSensors(items);
+        }
+        catch { }
+        finally { _widgetSensorsLoading = false; }
+    }
+
+    private void ApplyWidgetSensors(IReadOnlyList<SensorItem> items)
+    {
+        string stored = AppSettings.NormalizeWidgetItems(AppSettings.WidgetItems);
+        string resolved = WidgetSensors.ResolveItems(stored, items);
+        if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, stored, StringComparison.Ordinal))
+        {
+            // Migrate old fixed metrics (cputemp/cpuload/...) or empty selection to real sensor ids.
+            AppSettings.WidgetItems = resolved;
+            try
+            {
+                AppSettings.SaveWidgetSettings();
+                AppSettings.NotifyWidgetSettingsChanged();
+            }
+            catch { }
+        }
+
+        var selected = new HashSet<string>(WidgetSensors.ParseTokens(AppSettings.WidgetItems), StringComparer.OrdinalIgnoreCase);
+        var catalog = WidgetSensors.BuildCatalog(items);
+        _syncingWidget = true;
+        try
+        {
+            foreach (var old in WidgetSensorOptions) old.Changed -= OnWidgetSensorOptionChanged;
+            WidgetSensorOptions.Clear();
+            foreach (var entry in catalog)
+            {
+                var opt = new WidgetSensorOption(entry.Id, entry.Label) { IsSelected = selected.Contains(entry.Id) };
+                opt.Changed += OnWidgetSensorOptionChanged;
+                WidgetSensorOptions.Add(opt);
+            }
+        }
+        finally { _syncingWidget = false; }
+        OnPropertyChanged(nameof(WidgetSelectedCountText));
+    }
+
+    private void OnWidgetSensorOptionChanged(WidgetSensorOption? option)
+    {
+        if (_syncingWidget || option is null) return;
+        try
+        {
+            var selected = WidgetSensorOptions.Where(o => o.IsSelected).ToList();
+            if (option.IsSelected && selected.Count > WidgetSensors.MaxItems)
+            {
+                _syncingWidget = true;
+                try { option.IsSelected = false; } finally { _syncingWidget = false; }
+                OnPropertyChanged(nameof(WidgetSelectedCountText));
+                if (_initialized) Status = string.Format(CultureInfo.CurrentCulture, WidgetLimitText, WidgetSensors.MaxItems);
+                return;
+            }
+            if (!option.IsSelected && selected.Count == 0)
+            {
+                _syncingWidget = true;
+                try { option.IsSelected = true; } finally { _syncingWidget = false; }
+                OnPropertyChanged(nameof(WidgetSelectedCountText));
+                if (_initialized) Status = WidgetMinOneText;
+                return;
+            }
+
+            var selectedIds = new HashSet<string>(selected.Select(o => o.Id), StringComparer.OrdinalIgnoreCase);
+            var current = WidgetSensors.ParseTokens(AppSettings.WidgetItems)
+                .Where(id => selectedIds.Contains(id))
+                .ToList();
+            if (option.IsSelected && !current.Any(id => string.Equals(id, option.Id, StringComparison.OrdinalIgnoreCase)))
+                current.Add(option.Id);
+            if (!option.IsSelected)
+                current.RemoveAll(id => string.Equals(id, option.Id, StringComparison.OrdinalIgnoreCase));
+            AppSettings.WidgetItems = string.Join(",", current.Take(WidgetSensors.MaxItems));
+            PersistWidgetSettings();
+            OnPropertyChanged(nameof(WidgetSelectedCountText));
+        }
+        catch { }
+    }
+
+    private void PersistWidgetSettings()
+    {
+        try
+        {
+            AppSettings.SaveWidgetSettings();
+            AppSettings.NotifyWidgetSettingsChanged();
+        }
+        catch { }
+        if (_initialized) Status = Loc.Instance["settings_saved"];
+    }
+
+    partial void OnSelectedWidgetSizeChanged(WidgetSizeOption? value)
+    {
+        if (_syncingWidget || value is null) return;
+        AppSettings.WidgetScale = AppSettings.ClampWidgetScale(value.Scale);
+        PersistWidgetSettings();
+    }
+
+    partial void OnSelectedWidgetColorChanged(WidgetColorOption? value)
+    {
+        if (_syncingWidget || value is null) return;
+        AppSettings.WidgetTextColor = AppSettings.NormalizeWidgetTextColor(value.Hex);
+        PersistWidgetSettings();
+    }
+
+    partial void OnWidgetOpacityChanged(double value)
+    {
+        if (_syncingWidget) return;
+        int opacity = AppSettings.ClampWidgetOpacity((int)Math.Round(value));
+        AppSettings.WidgetOpacity = opacity;
+        PersistWidgetSettings();
+    }
+
+    [RelayCommand]
+    private void ToggleWidget()
+    {
+        try
+        {
+            WidgetHost.Toggle();
+            OnPropertyChanged(nameof(WidgetToggleText));
+            if (_initialized) Status = Loc.Instance["settings_saved"];
+        }
+        catch { }
+    }
+
+    private void RaiseWidgetTexts()
+    {
+        OnPropertyChanged(nameof(WidgetTitle));
+        OnPropertyChanged(nameof(WidgetMetricsLabel));
+        OnPropertyChanged(nameof(WidgetSensorsLabel));
+        OnPropertyChanged(nameof(WidgetSizeLabel));
+        OnPropertyChanged(nameof(WidgetOpacityLabel));
+        OnPropertyChanged(nameof(WidgetColorLabel));
+        OnPropertyChanged(nameof(WidgetSelectedCountText));
+        OnPropertyChanged(nameof(WidgetToggleText));
+        OnPropertyChanged(nameof(WidgetHint));
     }
 
     partial void OnAutoStartChanged(bool value)
@@ -238,6 +535,20 @@ public partial class SettingsViewModel : ObservableObject
     {
         foreach (var l in Languages) l.Title = Loc.Instance["settings_lang_" + l.Code];
         foreach (var p in PollIntervals) p.Title = Loc.Instance["poll_" + p.Value];
+        foreach (var w in WidgetSizes)
+        {
+            w.Title = w.Scale switch
+            {
+                <= 0.9 => Tr("settings_widget_size_small", "Маленький", "Small"),
+                >= 1.2 => Tr("settings_widget_size_large", "Крупный", "Large"),
+                _ => Tr("settings_widget_size_normal", "Обычный", "Normal")
+            };
+        }
+        foreach (var c in WidgetColors)
+        {
+            if (!string.IsNullOrEmpty(c.Key))
+                c.Title = Tr(c.Key, c.RuFallback, c.EnFallback);
+        }
     }
 
     partial void OnSelectedLanguageChanged(LanguageOption? value)
@@ -261,6 +572,7 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(BackupExportText));
         OnPropertyChanged(nameof(BackupImportText));
         OnPropertyChanged(nameof(BackupRestartHint));
+        RaiseWidgetTexts();
         RaiseAutoRunTexts();
         if (_initialized) Status = Loc.Instance["settings_saved"];
     }
@@ -431,6 +743,8 @@ public partial class SettingsViewModel : ObservableObject
             }
             finally { _syncingWebDashToken = false; }
             RefreshWebDash();
+            InitWidgetSettings();
+            _ = LoadWidgetSensorsAsync();
 
             RaiseLocalizedTexts();
         }

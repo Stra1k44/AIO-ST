@@ -9,8 +9,8 @@ namespace AIO.St.App.Views;
 
 public partial class SplashWindow : Window
 {
-    private const double Duration = 3.0;   // the star flies the whole line in 3 s
-    private const double FadeOut = 0.8;    // soft fade after the end
+    private const double Duration = 2.6;   // the star flies the whole line in 2.6 s
+    private const double FadeOut = 0.5;    // soft fade after the end; then the cycle restarts
     private const double PathHeight = 64;
 
     // Same line as the app icon and the prototype (430 x 64 logical canvas).
@@ -113,8 +113,10 @@ public partial class SplashWindow : Window
 
         if (t >= Duration + FadeOut)
         {
-            _done = true;
-            try { CompositionTarget.Rendering -= OnRendering; } catch { }
+            // Cycle: the star flew to the end and faded — if the application is still starting,
+            // the whole animation starts again (the splash stays until the main window is ready).
+            _sw.Restart();
+            return;
         }
     }
 

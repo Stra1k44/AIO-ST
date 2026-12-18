@@ -68,6 +68,84 @@ public static class AppSettings
     public static double? WidgetX { get; set; }
     public static double? WidgetY { get; set; }
 
+    /// <summary>Default widget metrics (legacy tokens resolved to real CPU/GPU sensors): CPU temp/load, GPU temp/load.</summary>
+    public const string DefaultWidgetItems = "cputemp,cpuload,gputemp,gpuload";
+    public const double MinWidgetScale = 0.8;
+    public const double MaxWidgetScale = 1.6;
+    public const double DefaultWidgetScale = 1.0;
+    public const int MinWidgetOpacity = 0;
+    public const int MaxWidgetOpacity = 100;
+    public const int DefaultWidgetOpacity = 80;
+    public const string DefaultWidgetTextColor = "#FFFFFF";
+
+    /// <summary>Palette offered in Settings (hex, uppercase).</summary>
+    public static readonly string[] WidgetTextColors =
+    {
+        "#FFFFFF", "#8FD3FF", "#9BE6A8", "#FFD54F", "#FFA23D", "#FF6B6B", "#FF8FD0", "#B39DFF"
+    };
+
+    /// <summary>Selected widget sensors as CSV of ids (hw|name, order = row order; empty = placeholder).</summary>
+    public static string WidgetItems { get; set; } = DefaultWidgetItems;
+
+    /// <summary>Widget scale factor (0.8..1.6, default 1.0).</summary>
+    public static double WidgetScale { get; set; } = DefaultWidgetScale;
+
+    /// <summary>Widget background opacity in percent (0..100, default 80; 0 = fully transparent background).</summary>
+    public static int WidgetOpacity { get; set; } = DefaultWidgetOpacity;
+
+    /// <summary>Widget value text color as hex (#RRGGBB, default #FFFFFF).</summary>
+    public static string WidgetTextColor { get; set; } = DefaultWidgetTextColor;
+
+    /// <summary>Raised after widget display settings changed so the open widget re-applies without restart.</summary>
+    public static event Action? WidgetSettingsChanged;
+
+    /// <summary>Notifies the open widget that <see cref="WidgetItems"/>/<see cref="WidgetScale"/>/<see cref="WidgetOpacity"/> changed.</summary>
+    public static void NotifyWidgetSettingsChanged()
+    {
+        try { WidgetSettingsChanged?.Invoke(); } catch { /* listener errors must not break settings */ }
+    }
+
+    /// <summary>Clamps a widget scale into 0.8..1.6 (non-finite → default 1.0).</summary>
+    public static double ClampWidgetScale(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return DefaultWidgetScale;
+        return Math.Clamp(value, MinWidgetScale, MaxWidgetScale);
+    }
+
+    /// <summary>Clamps widget opacity into 0..100.</summary>
+    public static int ClampWidgetOpacity(int value) => Math.Clamp(value, MinWidgetOpacity, MaxWidgetOpacity);
+
+    /// <summary>Alpha byte for a widget opacity percent: round(255 * opacity / 100).</summary>
+    public static byte WidgetOpacityToAlpha(int opacity) =>
+        (byte)Math.Clamp((int)Math.Round(255 * ClampWidgetOpacity(opacity) / 100.0), 0, 255);
+
+    /// <summary>Normalizes a text color to uppercase #RRGGBB; null/invalid → default #FFFFFF.</summary>
+    public static string NormalizeWidgetTextColor(string? color)
+    {
+        if (string.IsNullOrWhiteSpace(color)) return DefaultWidgetTextColor;
+        string s = color.Trim();
+        if (!s.StartsWith('#')) s = "#" + s;
+        if (s.Length == 4)
+            s = "#" + new string(new[] { s[1], s[1], s[2], s[2], s[3], s[3] });
+        if (s.Length != 7) return DefaultWidgetTextColor;
+        for (int i = 1; i < 7; i++)
+        {
+            if (!Uri.IsHexDigit(s[i])) return DefaultWidgetTextColor;
+        }
+        return s.ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// Normalizes a widget selection CSV: trims, keeps legacy tokens (lowercased) or sensor ids
+    /// (hw|name / hw|name|Kind, case preserved), drops invalid entries and duplicates, limits to
+    /// 12 items and preserves order. Null → default set; an explicitly empty string stays empty.
+    /// </summary>
+    public static string NormalizeWidgetItems(string? items)
+    {
+        if (items is null) return DefaultWidgetItems;
+        return string.Join(",", WidgetSensors.ParseTokens(items));
+    }
+
     private static bool? _osdGraphEnabled;
 
     /// <summary>
@@ -142,9 +220,16 @@ public static class AppSettings
         public bool Enabled { get; set; }
         public double? X { get; set; }
         public double? Y { get; set; }
+        public string? Items { get; set; }
+        public double? Scale { get; set; }
+        public int? Opacity { get; set; }
+        public string? TextColor { get; set; }
     }
 
-    /// <summary>Restores the widget state saved by <see cref="SaveWidgetSettings"/>; never throws.</summary>
+    /// <summary>
+    /// Restores the widget state saved by <see cref="SaveWidgetSettings"/>; never throws.
+    /// Older widget.json files without Items/Scale/Opacity get the default metric set, scale 1.0 and 80 % opacity.
+    /// </summary>
     public static void LoadWidgetSettings()
     {
         try
@@ -156,18 +241,34 @@ public static class AppSettings
             WidgetEnabled = dto.Enabled;
             WidgetX = dto.X;
             WidgetY = dto.Y;
+            // Null/empty property (old file / unset) → defaults; old legacy keys are kept and
+            // mapped to real sensors later by WidgetSensors.ResolveItems.
+            var normalized = dto.Items is null ? string.Empty : NormalizeWidgetItems(dto.Items);
+            WidgetItems = string.IsNullOrEmpty(normalized) ? DefaultWidgetItems : normalized;
+            WidgetScale = ClampWidgetScale(dto.Scale ?? DefaultWidgetScale);
+            WidgetOpacity = ClampWidgetOpacity(dto.Opacity ?? DefaultWidgetOpacity);
+            WidgetTextColor = NormalizeWidgetTextColor(dto.TextColor);
         }
         catch { /* corrupt/missing settings — keep defaults */ }
     }
 
-    /// <summary>Persists the widget state (enabled flag and position); never throws.</summary>
+    /// <summary>Persists the widget state (enabled flag, position, sensors, scale, opacity, color); never throws.</summary>
     public static void SaveWidgetSettings()
     {
         try
         {
             string? path = WidgetSettingsPath;
             if (path is null) return;
-            var dto = new WidgetSettingsDto { Enabled = WidgetEnabled, X = WidgetX, Y = WidgetY };
+            var dto = new WidgetSettingsDto
+            {
+                Enabled = WidgetEnabled,
+                X = WidgetX,
+                Y = WidgetY,
+                Items = NormalizeWidgetItems(WidgetItems),
+                Scale = ClampWidgetScale(WidgetScale),
+                Opacity = ClampWidgetOpacity(WidgetOpacity),
+                TextColor = NormalizeWidgetTextColor(WidgetTextColor)
+            };
             File.WriteAllText(path, JsonSerializer.Serialize(dto));
         }
         catch { /* read-only folder — state lives for this session only */ }

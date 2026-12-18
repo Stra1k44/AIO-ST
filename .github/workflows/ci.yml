@@ -28,12 +28,3 @@ jobs:
         with:
           name: AIO-ST-portable-win-x64
           path: publish_portable/AIO.St.App.exe
-      - name: Publish CLI portable (single-file, self-contained)
-        run: dotnet publish src/AIO.St.Cli -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish_cli
-      - name: Upload CLI portable artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: aio-st-cli-win-x64
-          path: publish_cli/aio-st.exe
-      - name: Smoke CLI
-        run: dotnet run --project src/AIO.St.Cli -c Release --no-build -- info

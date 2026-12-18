@@ -81,9 +81,10 @@ public partial class App : Application
             splash.Show();
             try { await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render); } catch { }
 
-            // The splash animation runs ~3 s + soft fade; on a slow PC the splash simply stays
+            // The splash animation cycle is ~3.1 s (2.6 s flight + 0.5 s fade) and repeats while
+            // the main window is being constructed; on a slow PC the splash simply stays
             // until MainWindow is ready, then closes.
-            const int SplashMs = 3800;
+            const int SplashMs = 3100;
             var sw = Stopwatch.StartNew();
             int remain = SplashMs - (int)sw.ElapsedMilliseconds;
             if (remain > 0) await Task.Delay(remain);

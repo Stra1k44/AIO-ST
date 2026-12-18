@@ -24,7 +24,7 @@
 - результаты стресс-тестов: агрегаты (температура min/avg/max, загрузка, частота, пропускная способность, ошибки) и сжатый временной ряд (до 40 точек) — видно перегрев/троттлинг;
 - бенчмарки; раздел «Недоступные данные» (что не прочиталось без прав администратора; температура не подменяется чужими датчиками).
 
-Форматы: `.md` (для ИИ), `.json` (машинный, `System.Text.Json` camelCase), `.html` (для человека). CLI: `aio-st report --out report.md [--stress cpu:60] [--format md|html|json]`; `--ai` — алиас md. Кнопка «Открыть папку» — показать файл в проводнике.
+Форматы: `.md` (для ИИ), `.json` (машинный, `System.Text.Json` camelCase), `.html` (для человека). Кнопка «Открыть папку» — показать файл в проводнике.
 
 ## Возможности
 
@@ -59,10 +59,9 @@
   - **график**: галочки на несколько датчиков сразу (CPU/GPU: температура, нагрузка, частота; RAM; сеть); при смене вида нагрузки галочки переключаются автоматически (сеть → «Сеть», память → RAM, GPU → GPU); разные единицы — каждая серия в своей шкале (ось в %), в легенде — текущее значение;
   - свободная длительность («Своя…», 1–86400 с); **профили** (пресеты + сохранение/удаление в `log\profiles\*.json (рядом с exe)`); «Стоп при первой ошибке» и отдельный лимит «Макс. темп. GPU, °C»;
   - защита от перегрева: остановка при превышении `--max-temp` (CPU — для `cpu`/`memory`/`cpurem`, GPU — для `gpu`/`vram`/`power`), отмена по `Ctrl+C`.
-- **Бенчмарки**: CPU single/multi (Mops), память (MB/s), диск (MB/s), GPU (fps), **AES** (MB/s), **SHA-256** (MB/s), **Memory Latency** (ns), **Disk 4K Random** (IOPS); **история замеров** (`log\benchmarks\bench-*.json (рядом с exe)`) и сравнение с прошлым (Δ %, ↑/↓). **Выбор тестов галочками** — можно запустить отдельно CPU / память / диск / GPU / AES / SHA-256 / Latency / 4K (`bench --what ...` в CLI).
+- **Бенчмарки**: CPU single/multi (Mops), память (MB/s), диск (MB/s), GPU (fps), **AES** (MB/s), **SHA-256** (MB/s), **Memory Latency** (ns), **Disk 4K Random** (IOPS); **история замеров** (`log\benchmarks\bench-*.json (рядом с exe)`) и сравнение с прошлым (Δ %, ↑/↓). **Выбор тестов галочками** — можно запустить отдельно CPU / память / диск / GPU / AES / SHA-256 / Latency / 4K.
 - **Отчёт**: самодостаточный HTML (inline CSS, тёмная тема, без JS и внешних ресурсов): Hardware, Devices (PnP), Drivers, SMART, Events, **Датчики** (снимок всех датчиков), Stress, Benchmarks, **Verdict** (полная таблица вердикта: SMART/Стресс/Датчики/Журнал/Диск/Устройства со статусами + сводка); **PDF** (QuestPDF) — `report --format pdf` и кнопка «PDF» в приложении; Markdown/JSON для ИИ (с разделами Вердикт и Датчики).
 - **Локализация**: русский и английский (`JsonLocalizer`, ключи в JSON).
-- **CLI** `aio-st` для автоматизации и удалённой диагностики.
 
 ## Структура репозитория
 
@@ -77,7 +76,6 @@ src/AIO.St.Core/                модели, сервисы: железо, да
 src/AIO.St.Stress/              движки стресс‑тестов, StressTestRunner, бенчмарки
   Models/                       StressKind, CpuInstructionSet, StressConfig, StressSample, StressResult, BenchmarkResult
 src/AIO.St.App/                 WPF‑приложение (MVVM, тёмная тема)
-src/AIO.St.Cli/                 консольный интерфейс aio-st
 tests/AIO.St.Tests/             xunit‑тесты
 README.md
 ```
@@ -97,11 +95,6 @@ cd /c/Users/tarasov/hermesgenius/aio-st
 dotnet build AIO-ST.sln -c Release
 ```
 
-Точечная сборка CLI:
-
-```bash
-dotnet build src/AIO.St.Cli/AIO.St.Cli.csproj -c Release
-```
 
 ## Публикация портативного приложения
 
@@ -121,20 +114,6 @@ dotnet publish src/AIO.St.App -c Release -r win-x64 --self-contained true \
 
 На выходе — `publish_portable/AIO.St.App.exe` (та же сборка отдаётся артефактом CI `AIO-ST-portable-win-x64`). Иконка приложения — `Assets/App.ico`.
 
-CLI можно опубликовать так:
-
-```bash
-dotnet publish src/AIO.St.Cli -c Release -r win-x64 --self-contained false -o publish-cli
-```
-
-Автономный CLI — **один файл `aio-st.exe` (~36 МБ), .NET не нужен** (удобно носить на флешке / запускать из WinPE):
-
-```bash
-dotnet publish src/AIO.St.Cli -c Release -r win-x64 --self-contained true \
-  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish_cli
-```
-
-Артефакт CI: `aio-st-cli-win-x64`.
 
 ## Тесты
 
@@ -143,39 +122,6 @@ dotnet test tests/AIO.St.Tests -c Release
 ```
 
 Покрытие: открытие/обновление `SensorService` без исключений, содержимое HTML‑отчёта (заголовок, разделы, экранирование `<script>`), `CpuStressEngine` (1 с, без ошибок), `StressTestRunner.RunAsync` (Kind=Cpu), `JsonLocalizer` (ru ≠ en, неизвестный ключ → ключ), значения по умолчанию `StressConfig`. Тесты не требуют прав администратора и наличия датчиков.
-
-## CLI — примеры
-
-Запуск из исходников (`dotnet run`) или готовым `aio-st.exe`:
-
-```bash
-dotnet run --project src/AIO.St.Cli -c Release -- info
-dotnet run --project src/AIO.St.Cli -c Release -- sensors
-dotnet run --project src/AIO.St.Cli -c Release -- sensors --json
-dotnet run --project src/AIO.St.Cli -c Release -- smart
-dotnet run --project src/AIO.St.Cli -c Release -- events --days 7
-dotnet run --project src/AIO.St.Cli -c Release -- stress --kind cpu --seconds 60
-dotnet run --project src/AIO.St.Cli -c Release -- stress --kind cpurem --seconds 120 --max-temp 85 --json
-dotnet run --project src/AIO.St.Cli -c Release -- stress --kind memory --seconds 30 --threads 4 --instr avx2
-dotnet run --project src/AIO.St.Cli -c Release -- report --out report.html
-dotnet run --project src/AIO.St.Cli -c Release -- report --out report.html --stress cpu:60
-dotnet run --project src/AIO.St.Cli -c Release -- bench --what cpu
-dotnet run --project src/AIO.St.Cli -c Release -- bench
-```
-
-### Команды
-
-| Команда | Назначение |
-|---|---|
-| `info` | Информация о железе и ОС (WMI) |
-| `sensors [--json]` | Текущие датчики (таблица или JSON) |
-| `smart` | Таблица SMART накопителей |
-| `events [--days N]` | Ошибки/предупреждения журналов System и Application (N по умолчанию 7) |
-| `stress --kind cpu\|cpurem\|memory\|gpu\|vram\|disk\|power\|network [--seconds 60] [--threads N] [--max-temp C] [--instr auto\|sse2\|avx\|avx2\|fma] [--json]` | Стресс‑тест; прогресс печатается раз в секунду, `Ctrl+C` — досрочная остановка |
-| `report --out path.html [--format html|md|json|pdf] [--stress cpu:60]` | Собрать отчёт (Hardware, SMART, Events, Stress, Verdict, Devices, Drivers) и сохранить в нужном формате |
-| `bench [--what cpu\|mem\|disk]` | Бенчмарки (по умолчанию все три) |
-
-Коды возврата: `0` — успех, `1` — ошибка аргументов (неизвестная команда/параметр, неверное значение), `2` — исключение при выполнении (сообщение в stderr в виде `ERR: ...`). Вывод в UTF‑8, кириллица отображается корректно в Windows Terminal, PowerShell 7 и cmd (после `chcp 65001`).
 
 ## Лицензия
 

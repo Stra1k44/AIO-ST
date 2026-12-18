@@ -125,6 +125,70 @@
                                TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16" MaxWidth="520" HorizontalAlignment="Left">
+                <StackPanel>
+                    <TextBlock Text="{Binding WidgetTitle}" Style="{StaticResource H2}" Margin="0,0,0,4" />
+                    <Grid Margin="0,0,0,6">
+                        <TextBlock Text="{Binding WidgetSensorsLabel}" Style="{StaticResource Muted}" HorizontalAlignment="Left" />
+                        <TextBlock x:Name="WidgetSelectedCount" Text="{Binding WidgetSelectedCountText}" Style="{StaticResource Muted}"
+                                   HorizontalAlignment="Right" />
+                    </Grid>
+                    <Border Background="#14171C" BorderBrush="#2A313D" BorderThickness="1" CornerRadius="6" Margin="0,0,0,10">
+                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="6,4">
+                            <ItemsControl x:Name="WidgetSensorsList" ItemsSource="{Binding WidgetSensorOptions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                  Margin="0,0,0,4" ToolTip="{Binding Label}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <StackPanel Margin="0,0,20,0">
+                            <TextBlock Text="{Binding WidgetSizeLabel}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox x:Name="WidgetSizeCombo" Width="150" ItemsSource="{Binding WidgetSizes}" SelectedItem="{Binding SelectedWidgetSize, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Title}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{Binding WidgetColorLabel}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                            <ComboBox x:Name="WidgetColorCombo" Width="160" ItemsSource="{Binding WidgetColors}"
+                                      SelectedItem="{Binding SelectedWidgetColor, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Brush}"
+                                                    VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="{Binding WidgetOpacityLabel}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal">
+                            <Slider x:Name="WidgetOpacitySlider" Width="220" Minimum="0" Maximum="100" TickFrequency="1"
+                                    IsSnapToTickEnabled="True" SmallChange="1" LargeChange="10"
+                                    VerticalAlignment="Center"
+                                    Value="{Binding WidgetOpacity, Mode=TwoWay}" />
+                            <TextBlock Text="{Binding WidgetOpacity, StringFormat={}{0:0} %}" Width="46"
+                                       Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Button x:Name="WidgetToggleButton" Content="{Binding WidgetToggleText}" Command="{Binding ToggleWidgetCommand}"
+                            HorizontalAlignment="Left" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding WidgetHint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
