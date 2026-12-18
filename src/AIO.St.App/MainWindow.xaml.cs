@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly AlertsService _alerts;
     private readonly DispatcherTimer _trayTimer;
     private OsdWindow? _osd;
+    private WidgetWindow? _widget;
 
     public MainWindow()
     {
@@ -56,7 +57,25 @@ public partial class MainWindow : Window
         // Native (Win32) tray context menu — same look as Windows 11 system menus.
         TrayIcon.TrayRightMouseDown += OnTrayRightMouseDown;
 
+        // Restore the desktop widget state from the previous session (widget.json).
+        AppSettings.LoadWidgetSettings();
+        Loaded += OnMainWindowLoaded;
+
         Closed += OnClosed;
+    }
+
+    private void OnMainWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (AppSettings.WidgetEnabled && _widget is null)
+        {
+            try
+            {
+                _widget = new WidgetWindow(_sensors);
+                _widget.Closed += (_, _) => _widget = null;
+                _widget.Show();
+            }
+            catch { }
+        }
     }
 
     private void OnTrayTimerTick(object? sender, EventArgs e) => UpdateTrayTooltip();
@@ -140,12 +159,39 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private void ToggleWidget()
+    {
+        try
+        {
+            if (_widget is null)
+            {
+                _widget = new WidgetWindow(_sensors);
+                _widget.Closed += (_, _) => _widget = null;
+                _widget.Show();
+                AppSettings.WidgetEnabled = true;
+            }
+            else if (_widget.IsVisible)
+            {
+                _widget.Hide();
+                AppSettings.WidgetEnabled = false;
+            }
+            else
+            {
+                _widget.Show();
+                AppSettings.WidgetEnabled = true;
+            }
+            AppSettings.SaveWidgetSettings();
+        }
+        catch { }
+    }
+
     // ---------------------------------------------------------------- native tray menu & window theme
 
     private const uint TPM_RETURNCMD = 0x0100;
     private const uint TPM_RIGHTBUTTON = 0x0002;
     private const uint TPM_NONOTIFY = 0x0080;
     private const uint MF_STRING = 0x0000;
+    private const uint MF_CHECKED = 0x0008;
     private const uint MF_SEPARATOR = 0x0800;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -216,6 +262,10 @@ public partial class MainWindow : Window
             AppendMenu(menu, MF_STRING, (UIntPtr)1, Loc.Instance["tray_open"]);
             AppendMenu(menu, MF_STRING, (UIntPtr)2, Loc.Instance["tray_hide"]);
             AppendMenu(menu, MF_STRING, (UIntPtr)3, "OSD");
+            string widgetLabel = Loc.Instance["tray_widget"];
+            if (string.IsNullOrWhiteSpace(widgetLabel) || widgetLabel == "tray_widget") widgetLabel = "Виджет";
+            uint widgetFlags = MF_STRING | (AppSettings.WidgetEnabled ? MF_CHECKED : 0);
+            AppendMenu(menu, widgetFlags, (UIntPtr)5, widgetLabel);
             AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
             AppendMenu(menu, MF_STRING, (UIntPtr)4, Loc.Instance["tray_exit"]);
 
@@ -228,6 +278,7 @@ public partial class MainWindow : Window
                 case 1: ShowFromTray(); break;
                 case 2: try { Hide(); } catch { } break;
                 case 3: ToggleOsd(); break;
+                case 5: ToggleWidget(); break;
                 case 4: try { Close(); } catch { } break;
             }
         }
@@ -263,6 +314,7 @@ public partial class MainWindow : Window
         try { _trayTimer.Tick -= OnTrayTimerTick; } catch { }
         try { _alerts.Stop(); _alerts.Dispose(); } catch { }
         try { _osd?.Close(); _osd = null; } catch { }
+        try { _widget?.Close(); _widget = null; } catch { }
         try { TrayIcon.Dispose(); } catch { }
 
         try

@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Text.Json;
 using AIO.St.Core.Models;
 using AIO.St.Stress.Models;
 
@@ -58,4 +60,56 @@ public static class AppSettings
 
     /// <summary>Optional access key for the web dashboard; empty = open access.</summary>
     public static string WebDashToken { get; set; } = string.Empty;
+
+    /// <summary>Desktop widget (compact CPU/GPU overlay for small screens) enabled.</summary>
+    public static bool WidgetEnabled { get; set; }
+
+    /// <summary>Last widget position (DIP), null = default corner.</summary>
+    public static double? WidgetX { get; set; }
+    public static double? WidgetY { get; set; }
+
+    private static string? WidgetSettingsPath
+    {
+        get
+        {
+            try { return Path.Combine(AppPaths.LogDir, "widget.json"); }
+            catch { return null; }
+        }
+    }
+
+    private sealed class WidgetSettingsDto
+    {
+        public bool Enabled { get; set; }
+        public double? X { get; set; }
+        public double? Y { get; set; }
+    }
+
+    /// <summary>Restores the widget state saved by <see cref="SaveWidgetSettings"/>; never throws.</summary>
+    public static void LoadWidgetSettings()
+    {
+        try
+        {
+            string? path = WidgetSettingsPath;
+            if (path is null || !File.Exists(path)) return;
+            var dto = JsonSerializer.Deserialize<WidgetSettingsDto>(File.ReadAllText(path));
+            if (dto is null) return;
+            WidgetEnabled = dto.Enabled;
+            WidgetX = dto.X;
+            WidgetY = dto.Y;
+        }
+        catch { /* corrupt/missing settings — keep defaults */ }
+    }
+
+    /// <summary>Persists the widget state (enabled flag and position); never throws.</summary>
+    public static void SaveWidgetSettings()
+    {
+        try
+        {
+            string? path = WidgetSettingsPath;
+            if (path is null) return;
+            var dto = new WidgetSettingsDto { Enabled = WidgetEnabled, X = WidgetX, Y = WidgetY };
+            File.WriteAllText(path, JsonSerializer.Serialize(dto));
+        }
+        catch { /* read-only folder — state lives for this session only */ }
+    }
 }

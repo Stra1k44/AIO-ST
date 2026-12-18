@@ -18,12 +18,24 @@ internal static class ReportCommand
     public static int Run(string[] args, int start)
     {
         var map = ArgMap.Parse(args, start);
-        map.RejectUnknown("out", "stress", "format", "ai", "compare");
+        map.RejectUnknown("out", "stress", "format", "ai", "compare", "certificate", "cert");
 
         // Режим сравнения двух JSON-отчётов: report --compare A.json B.json [--out compare.html]
         if (map.Has("compare"))
         {
             return RunCompare(map);
+        }
+
+        // Сертификат стабильности: report --certificate [--stress cpu:60] --out cert.pdf
+        // (--cert — короткий алиас).
+        bool certificate = false;
+        foreach (var flag in new[] { "certificate", "cert" })
+        {
+            if (map.Has(flag))
+            {
+                map.ExpectFlag(flag);
+                certificate = true;
+            }
         }
 
         var outPath = map.GetString("out");
@@ -82,6 +94,19 @@ internal static class ReportCommand
         if (format.Length == 0)
         {
             format = InferFormat(outPath);
+        }
+
+        if (certificate)
+        {
+            if (map.Has("ai"))
+            {
+                map.Errors.Add("параметр '--ai' несовместим с '--certificate'");
+            }
+            if (map.Has("format") && format != "pdf")
+            {
+                map.Errors.Add($"параметр '--format {format}' несовместим с '--certificate' (сертификат всегда PDF)");
+            }
+            format = "pdf";
         }
 
         StressKind? stressKind = null;
@@ -209,7 +234,11 @@ internal static class ReportCommand
             return Cli.Fail(Cli.RuntimeError, "не удалось создать каталог для отчёта: " + ex.Message);
         }
 
-        if (format == "html")
+        if (certificate)
+        {
+            CertificateService.SaveCertificate(data, fullPath);
+        }
+        else if (format == "html")
         {
             IReportService report = new ReportService();
             report.SaveHtml(data, fullPath);
@@ -238,7 +267,7 @@ internal static class ReportCommand
             // Размер файла — необязательная информация.
         }
 
-        Console.WriteLine("Отчёт сохранён: " + fullPath + sizeText);
+        Console.WriteLine((certificate ? "Сертификат сохранён: " : "Отчёт сохранён: ") + fullPath + sizeText);
         return Cli.Ok;
     }
 
@@ -419,7 +448,7 @@ internal static class ReportCommand
 
     private static int RunCompare(ArgMap map)
     {
-        foreach (var incompatible in new[] { "stress", "format", "ai" })
+        foreach (var incompatible in new[] { "stress", "format", "ai", "certificate", "cert" })
         {
             if (map.Has(incompatible))
             {

@@ -126,6 +126,7 @@ internal static class Program
         --json             результат в JSON (поля threadMode, dataset, coreCycling и др.)
   report --out <path> [--stress cpu:60] [--format md|html|json|pdf] [--ai]
   report --compare A.json B.json [--out compare.html]
+  report --certificate [--stress cpu:60] --out cert.pdf
                                           собрать отчёт (Hardware, SMART, Events, Stress);
                                           формат: --format или по расширению (.md/.json/.html/.pdf);
                                           --ai — алиас --format md (отчёт для ИИ)

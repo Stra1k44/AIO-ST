@@ -92,6 +92,18 @@
                     <TextBlock Text="{Binding [settings_hint], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource Muted}" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16" MaxWidth="520" HorizontalAlignment="Left">
+                <StackPanel>
+                    <TextBlock Text="{Binding BackupTitle}" Style="{StaticResource H2}" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding BackupHint}" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,10" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="{Binding BackupExportText}" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
+                        <Button Content="{Binding BackupImportText}" Command="{Binding ImportSettingsCommand}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding BackupRestartHint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -255,6 +255,11 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(WebDashTokenHint));
         OnPropertyChanged(nameof(WebDashNewKeyText));
         OnPropertyChanged(nameof(WebDashInternetHint));
+        OnPropertyChanged(nameof(BackupTitle));
+        OnPropertyChanged(nameof(BackupHint));
+        OnPropertyChanged(nameof(BackupExportText));
+        OnPropertyChanged(nameof(BackupImportText));
+        OnPropertyChanged(nameof(BackupRestartHint));
         if (_initialized) Status = Loc.Instance["settings_saved"];
     }
 
@@ -319,5 +324,135 @@ public partial class SettingsViewModel : ObservableObject
         if (parsed < AlertsService.MinLimitC || parsed > AlertsService.MaxLimitC) return false;
         limit = parsed;
         return true;
+    }
+
+    // ---- Configuration backup (export / import) ----
+
+    public string BackupTitle => Tr("settings_backup", "Резервная копия настроек", "Settings backup");
+    public string BackupHint => Tr("settings_backup_hint",
+        "Один JSON-файл: все настройки, профили стресса, слоты монитора и параметры веб-дашборда (включая ключ доступа).",
+        "One JSON file: all settings, stress profiles, monitor slots and web dashboard options (including the access key).");
+    public string BackupExportText => Tr("settings_backup_export", "Экспорт настроек…", "Export settings…");
+    public string BackupImportText => Tr("settings_backup_import", "Импорт настроек…", "Import settings…");
+    public string BackupRestartHint => Tr("settings_backup_restart_hint",
+        "Профили стресса и слоты монитора подхватятся после перезапуска приложения.",
+        "Stress profiles and monitor slots take effect after the app restarts.");
+
+    private string BackupExportDialogTitle => Tr("settings_backup_export_dialog",
+        "Сохранить резервную копию настроек", "Save settings backup");
+    private string BackupImportDialogTitle => Tr("settings_backup_import_dialog",
+        "Выберите файл резервной копии настроек", "Choose a settings backup file");
+    private string BackupImportConfirm => Tr("settings_backup_import_confirm",
+        "Импортировать настройки из выбранного файла? Текущие настройки, профили стресса и слоты монитора будут заменены.",
+        "Import settings from the selected file? Current settings, stress profiles and monitor slots will be replaced.");
+    private string BackupExportedFormat => Tr("settings_backup_exported",
+        "Настройки экспортированы: {0}", "Settings exported: {0}");
+    private string BackupImportedFormat => Tr("settings_backup_imported",
+        "Настройки импортированы: профилей — {0}, слотов монитора — {1}",
+        "Settings imported: profiles — {0}, monitor slots — {1}");
+    private string BackupErrorFormat => Tr("settings_backup_error",
+        "Ошибка резервной копии: {0}", "Backup error: {0}");
+
+    [RelayCommand]
+    private void ExportSettings()
+    {
+        try
+        {
+            if (ConfigBackup.ExportWithDialog(BackupExportDialogTitle, out var savedPath, out var error))
+                Status = string.Format(CultureInfo.CurrentCulture, BackupExportedFormat, Path.GetFileName(savedPath));
+            else if (!string.IsNullOrEmpty(error))
+                Status = string.Format(CultureInfo.CurrentCulture, BackupErrorFormat, error);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(CultureInfo.CurrentCulture, BackupErrorFormat, ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void ImportSettings()
+    {
+        try
+        {
+            var result = ConfigBackup.ImportWithDialog(BackupImportDialogTitle, BackupImportConfirm, "AIO-ST");
+            if (result.Cancelled) return;
+            if (!result.Success)
+            {
+                Status = string.Format(CultureInfo.CurrentCulture, BackupErrorFormat, result.Error);
+                return;
+            }
+
+            SyncFromImportedSettings();
+            Status = string.Format(CultureInfo.CurrentCulture, BackupImportedFormat,
+                result.ProfilesCount, result.MonitorSlotsCount);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(CultureInfo.CurrentCulture, BackupErrorFormat, ex.Message);
+        }
+    }
+
+    /// <summary>Refreshes every bound control after AppSettings were replaced by an imported backup.</summary>
+    private void SyncFromImportedSettings()
+    {
+        var wasInitialized = _initialized;
+        _initialized = false;
+        try
+        {
+            var code = string.Equals(Loc.Instance.Culture, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
+            var lang = Languages.FirstOrDefault(l => l.Code == code);
+            if (lang is not null && !ReferenceEquals(SelectedLanguage, lang))
+                SelectedLanguage = lang;
+
+            if (PollIntervals.Any(p => p.Value == AppSettings.PollIntervalMs))
+                SelectedPollInterval = AppSettings.PollIntervalMs;
+
+            AlertsEnabled = AppSettings.AlertsEnabled;
+
+            _syncingLimitText = true;
+            try
+            {
+                CpuLimitText = FormatLimit(AppSettings.CpuTempLimitC);
+                GpuLimitText = FormatLimit(AppSettings.GpuTempLimitC);
+            }
+            finally { _syncingLimitText = false; }
+
+            ReportDir = string.IsNullOrWhiteSpace(AppSettings.ReportDir) ? AppPaths.LogDir : AppSettings.ReportDir;
+
+            WebDashEnabled = AppSettings.WebDashEnabled;
+
+            _syncingWebDashToken = true;
+            try
+            {
+                WebDashToken = AppSettings.WebDashToken ?? string.Empty;
+                WebDashTokenEnabled = !string.IsNullOrWhiteSpace(WebDashToken);
+            }
+            finally { _syncingWebDashToken = false; }
+            RefreshWebDash();
+
+            RaiseLocalizedTexts();
+        }
+        finally { _initialized = wasInitialized; }
+    }
+
+    /// <summary>Re-reads every localized string shown in Settings (used when language changed outside the combo).</summary>
+    private void RaiseLocalizedTexts()
+    {
+        RefreshOptionTitles();
+        OnPropertyChanged(nameof(PollLabel));
+        OnPropertyChanged(nameof(PollHint));
+        OnPropertyChanged(nameof(ThemeText));
+        OnPropertyChanged(nameof(WebDashUrlLabel));
+        OnPropertyChanged(nameof(WebDashCopyText));
+        OnPropertyChanged(nameof(WebDashCopiedText));
+        OnPropertyChanged(nameof(WebDashTokenLabel));
+        OnPropertyChanged(nameof(WebDashTokenHint));
+        OnPropertyChanged(nameof(WebDashNewKeyText));
+        OnPropertyChanged(nameof(WebDashInternetHint));
+        OnPropertyChanged(nameof(BackupTitle));
+        OnPropertyChanged(nameof(BackupHint));
+        OnPropertyChanged(nameof(BackupExportText));
+        OnPropertyChanged(nameof(BackupImportText));
+        OnPropertyChanged(nameof(BackupRestartHint));
     }
 }

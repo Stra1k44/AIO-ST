@@ -162,6 +162,13 @@ public static class ReportPdfService
     {
         var hw = data.Hardware ?? new HardwareInfo();
 
+        // Графики строим заранее: если данных нет — блок полностью пропускается.
+        byte[]? tempChart = null;
+        byte[]? benchChart = null;
+        try { tempChart = ReportChartRenderer.TryRenderTemperatureChart(data); } catch { tempChart = null; }
+        try { benchChart = ReportChartRenderer.TryRenderBenchmarkChart(data); } catch { benchChart = null; }
+        var benchmarks = ReportChartRenderer.ExtractBenchmarks(data.Benchmarks);
+
         container.Column(col =>
         {
             col.Spacing(14);
@@ -170,8 +177,81 @@ public static class ReportPdfService
             col.Item().Element(c => ComposeVerdict(c, data.Verdict));
             col.Item().Element(c => ComposeSmart(c, data.Smart));
             col.Item().Element(c => ComposeStress(c, data.Stress));
+            if (tempChart != null)
+            {
+                col.Item().ShowEntire().Element(c => ComposeTempChart(c, tempChart));
+            }
+            if (benchmarks.Count > 0 || benchChart != null)
+            {
+                col.Item().ShowEntire().Element(c => ComposeBenchmarks(c, benchmarks, benchChart));
+            }
             col.Item().Element(c => ComposeDevices(c, hw));
             col.Item().Element(c => ComposeEvents(c, data.Events));
+        });
+    }
+
+    private static void ComposeTempChart(IContainer container, byte[] png)
+    {
+        ComposeSection(container, "Температура во время стресс-теста", body =>
+        {
+            body.Column(col =>
+            {
+                col.Item().Image(png).FitWidth();
+                col.Item().PaddingTop(4)
+                    .Text("График построен по выборкам стресс-теста (температура CPU и GPU, °C).")
+                    .FontSize(8).FontColor(Color.FromHex(MutedHex));
+            });
+        });
+    }
+
+    private static void ComposeBenchmarks(
+        IContainer container,
+        List<(string Name, double Score, string Unit)> benchmarks,
+        byte[]? chartPng)
+    {
+        ComposeSection(container, "Бенчмарки", body =>
+        {
+            body.Column(col =>
+            {
+                if (chartPng != null)
+                {
+                    col.Item().Image(chartPng).FitWidth();
+                    col.Item().PaddingBottom(6).Text(
+                            "Номера на графике соответствуют строкам таблицы ниже; длина столбца — доля от максимума выборки.")
+                        .FontSize(8).FontColor(Color.FromHex(MutedHex));
+                }
+
+                if (benchmarks.Count > 0)
+                {
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.ConstantColumn(26);
+                            columns.RelativeColumn();
+                            columns.ConstantColumn(90);
+                            columns.ConstantColumn(70);
+                        });
+
+                        table.Header(header =>
+                        {
+                            header.Cell().Element(c => HeaderCell(c, "№"));
+                            header.Cell().Element(c => HeaderCell(c, "Тест"));
+                            header.Cell().Element(c => HeaderCell(c, "Результат", true));
+                            header.Cell().Element(c => HeaderCell(c, "Ед."));
+                        });
+
+                        for (int i = 0; i < benchmarks.Count; i++)
+                        {
+                            var (name, score, unit) = benchmarks[i];
+                            table.Cell().Element(ValueCell).Text((i + 1).ToString(Inv)).FontSize(8.5f);
+                            table.Cell().Element(ValueCell).Text(name).FontSize(8.5f);
+                            table.Cell().Element(ValueCellRight).Text(FmtNumber(score)).FontSize(8.5f);
+                            table.Cell().Element(ValueCell).Text(string.IsNullOrWhiteSpace(unit) ? "—" : unit).FontSize(8.5f);
+                        }
+                    });
+                }
+            });
         });
     }
 

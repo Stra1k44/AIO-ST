@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AIO.St.App.Controls;
 using AIO.St.App.Localization;
 using AIO.St.App.Services;
 using AIO.St.Core.Models;
@@ -53,6 +55,17 @@ public sealed class SmartRow
     }
 }
 
+/// <summary>Display row for one Health Score axis: 0..100, bar width (100 = 160 px) and colour.</summary>
+public sealed class HealthAxisRow
+{
+    public string Title { get; set; } = "";
+    public int Score { get; set; }
+    public string ScoreText { get; set; } = "—";
+    public bool HasData { get; set; }
+    public double BarWidth { get; set; }
+    public Brush FillBrush { get; set; } = Brushes.Gray;
+}
+
 public partial class DashboardViewModel : ObservableObject
 {
     private readonly IHardwareCollector _hardware;
@@ -60,12 +73,26 @@ public partial class DashboardViewModel : ObservableObject
     private readonly IEventLogService _events;
     private readonly ISensorService _sensors;
     private readonly IVerdictService _verdict = new VerdictService();
+    private readonly HealthScoreService _healthScore = new();
+    private readonly HealthHistoryService _healthHistory = new();
+
+    /// <summary>Auto-save cooldown: identical consecutive checks within this window are not duplicated.</summary>
+    private const double AutoSaveCooldownSeconds = 60;
+
+    private HealthScoreResult? _healthResult;
+    private double? _snapCpuTemp;
+    private double? _snapGpuTemp;
+    private int? _snapDiskWear;
+    private string _snapVerdictOverall = VerdictStatus.Unknown.ToString();
 
     public ObservableCollection<SmartRow> SmartItems { get; } = new();
     public ObservableCollection<string> TopProviders { get; } = new();
     public ObservableCollection<EventGroup> EventGroups { get; } = new();
     public ObservableCollection<EventItem> EventItems { get; } = new();
     public ObservableCollection<VerdictItem> VerdictItems { get; } = new();
+
+    /// <summary>Health Score breakdown rows (SMART / Стресс-тесты / Датчики / Журнал / Батарея + Устройства).</summary>
+    public ObservableCollection<HealthAxisRow> HealthAxes { get; } = new();
 
     [ObservableProperty] private string _board = string.Empty;
     [ObservableProperty] private string _bios = string.Empty;
@@ -89,6 +116,24 @@ public partial class DashboardViewModel : ObservableObject
 
     [ObservableProperty] private string _verdictSummary = string.Empty;
     [ObservableProperty] private VerdictStatus _verdictStatus = VerdictStatus.Unknown;
+
+    // ---- Health Score ----
+    [ObservableProperty] private string _healthScoreText = "—";
+    [ObservableProperty] private string _healthLevelText = string.Empty;
+    [ObservableProperty] private Brush _healthBrush = new SolidColorBrush(Color.FromRgb(0x8B, 0x95, 0xA7));
+    [ObservableProperty] private bool _healthHasData;
+    [ObservableProperty] private string _healthSaveStatus = string.Empty;
+
+    // ---- Health history / trend ----
+    [ObservableProperty] private bool _hasHealthHistory;
+    [ObservableProperty] private string _healthHistoryEmptyText = string.Empty;
+    [ObservableProperty] private List<ChartSeries> _healthTrendSeries = new();
+
+    public string HealthTitleText => LocOr("dash_health_score", "Health Score");
+    public string HealthBreakdownTitleText => LocOr("health_breakdown_title", "Разбивка по осям");
+    public string HealthSaveButtonText => LocOr("health_save_btn", "Сохранить проверку");
+    public string HealthHistoryTitleText => LocOr("health_history_title", "История проверок");
+    public string HealthScaleHintText => LocOr("health_score_scale_hint", "из 100");
 
     private List<SmartInfo> _rawSmart = new();
     private List<VerdictItem> _rawVerdict = new();
@@ -130,6 +175,17 @@ public partial class DashboardViewModel : ObservableObject
         OnPropertyChanged(nameof(SmartHint));
         OnPropertyChanged(nameof(ShowRestartAsAdmin));
         try { UpdateWheaText(); } catch { /* ignore */ }
+        try { ApplyHealthLocalization(); } catch { /* ignore */ }
+    }
+
+    private void ApplyHealthLocalization()
+    {
+        OnPropertyChanged(nameof(HealthTitleText));
+        OnPropertyChanged(nameof(HealthBreakdownTitleText));
+        OnPropertyChanged(nameof(HealthSaveButtonText));
+        OnPropertyChanged(nameof(HealthHistoryTitleText));
+        OnPropertyChanged(nameof(HealthScaleHintText));
+        ApplyHealthUi();
     }
 
     private void UpdateWheaText()
@@ -222,6 +278,7 @@ public partial class DashboardViewModel : ObservableObject
             _rawVerdict = verdict;
             VerdictStatus = VerdictService.Aggregate(verdict);
             ApplyVerdict();
+            ApplyHealth(sensors, smart);
 
             if (hw is not null) SetStatusKey("common_ready");
         }
@@ -315,6 +372,246 @@ public partial class DashboardViewModel : ObservableObject
         catch (Exception ex)
         {
             try { Status = ex.Message; } catch { }
+        }
+    }
+
+    // ---------------------------------------------------------------- Health Score
+
+    /// <summary>Maps the verdict areas to score axes (devices are optional — only when the verdict has them).</summary>
+    private static HealthAxis? AxisOf(string? area)
+    {
+        if (area == VerdictService.AreaSmart) return HealthAxis.Smart;
+        if (area == VerdictService.AreaStress) return HealthAxis.Stress;
+        if (area == VerdictService.AreaSensors) return HealthAxis.Sensors;
+        if (area == VerdictService.AreaEvents) return HealthAxis.Events;
+        if (area == VerdictService.AreaBattery) return HealthAxis.Battery;
+        if (area == VerdictService.AreaDevices) return HealthAxis.Devices;
+        return null;
+    }
+
+    private static HealthSeverity SeverityOf(VerdictStatus status) => status switch
+    {
+        VerdictStatus.Ok => HealthSeverity.Ok,
+        VerdictStatus.Warning => HealthSeverity.Warning,
+        VerdictStatus.Critical => HealthSeverity.Critical,
+        _ => HealthSeverity.Unknown
+    };
+
+    /// <summary>Called after every verdict refresh: computes the score, auto-saves it and updates the UI.</summary>
+    private void ApplyHealth(IReadOnlyList<SensorItem>? sensors, List<SmartInfo>? smart)
+    {
+        HealthScoreResult result;
+        try
+        {
+            var signals = new List<HealthSignal>();
+            foreach (var v in _rawVerdict)
+            {
+                if (v is null) continue;
+                var axis = AxisOf(v.Area);
+                if (axis is null) continue;
+                signals.Add(new HealthSignal
+                {
+                    Axis = axis.Value,
+                    Severity = SeverityOf(v.Status),
+                    Text = v.Title ?? string.Empty
+                });
+            }
+            result = _healthScore.Compute(signals);
+        }
+        catch
+        {
+            result = new HealthScoreResult();
+        }
+
+        _healthResult = result;
+
+        var (cpu, gpu) = AlertsService.ReadTemperatures(sensors);
+        _snapCpuTemp = cpu;
+        _snapGpuTemp = gpu;
+        _snapDiskWear = MaxDiskWear(smart);
+        _snapVerdictOverall = VerdictStatus.ToString();
+
+        HealthSaveStatus = string.Empty;
+        try { AutoSaveHealth(); } catch { /* history is best-effort */ }
+        ApplyHealthUi();
+    }
+
+    private static int? MaxDiskWear(List<SmartInfo>? smart)
+    {
+        if (smart is null) return null;
+        long max = 0;
+        foreach (var s in smart)
+        {
+            if (s is null || s.Wear <= 0) continue;
+            if (s.Wear > max) max = s.Wear;
+        }
+        return max > 0 ? (int)Math.Clamp(max, 0, 100) : null;
+    }
+
+    /// <summary>Сохранение снапшота после сформированного вердикта; одинаковые проверки в пределах минуты не дублируются.</summary>
+    private void AutoSaveHealth()
+    {
+        var result = _healthResult;
+        if (result is null || !result.HasData) return;
+
+        var entry = BuildHistoryEntry(result);
+        var existing = _healthHistory.Load();
+        var last = existing.Count > 0 ? existing[existing.Count - 1] : null;
+        if (last is not null
+            && last.Score == entry.Score
+            && string.Equals(last.VerdictOverall, entry.VerdictOverall, StringComparison.Ordinal)
+            && SameBreakdown(last.Breakdown, entry.Breakdown)
+            && entry.Timestamp >= last.Timestamp
+            && (entry.Timestamp - last.Timestamp).TotalSeconds < AutoSaveCooldownSeconds)
+            return;
+
+        _healthHistory.Append(entry);
+    }
+
+    private static bool SameBreakdown(Dictionary<string, int>? a, Dictionary<string, int>? b)
+    {
+        if (a is null || b is null) return a is null && b is null;
+        if (a.Count != b.Count) return false;
+        foreach (var kv in a)
+            if (!b.TryGetValue(kv.Key, out var v) || v != kv.Value) return false;
+        return true;
+    }
+
+    private HealthHistoryEntry BuildHistoryEntry(HealthScoreResult result) =>
+        HealthHistoryService.FromScore(result, _snapVerdictOverall, _snapCpuTemp, _snapGpuTemp, _snapDiskWear, DateTime.Now);
+
+    /// <summary>Ручное сохранение текущей проверки в историю (кнопка в блоке Health Score).</summary>
+    [RelayCommand]
+    private void SaveHealthCheck()
+    {
+        try
+        {
+            if (_healthResult is null || !_healthResult.HasData)
+            {
+                HealthSaveStatus = LocOr("health_no_data", "Нет данных для сохранения.");
+                return;
+            }
+
+            bool ok = _healthHistory.Append(BuildHistoryEntry(_healthResult));
+            RebuildHealthTrend();
+            HealthSaveStatus = ok
+                ? string.Format(LocOr("health_saved", "Проверка сохранена: записей в истории — {0}"), _healthHistory.Load().Count)
+                : LocOr("health_save_error", "Не удалось записать историю проверок.");
+        }
+        catch (Exception ex)
+        {
+            try { HealthSaveStatus = ex.Message; } catch { }
+        }
+    }
+
+    private void ApplyHealthUi()
+    {
+        var result = _healthResult;
+        if (result is null)
+        {
+            HealthHasData = false;
+            HealthScoreText = "—";
+            HealthLevelText = LocOr("verdict_overall_unknown", "Нет данных");
+            HealthBrush = MakeBrush(HealthScoreService.ColorUnknown);
+        }
+        else
+        {
+            HealthHasData = result.HasData;
+            HealthScoreText = result.HasData ? result.Score.ToString() : "—";
+            HealthLevelText = result.HasData
+                ? LevelText(result.Level)
+                : LocOr("verdict_overall_unknown", "Нет данных");
+            HealthBrush = MakeBrush(result.HasData ? result.Color : HealthScoreService.ColorUnknown);
+        }
+
+        HealthAxes.Clear();
+        if (result is not null)
+        {
+            foreach (var a in result.Axes)
+            {
+                HealthAxes.Add(new HealthAxisRow
+                {
+                    Title = AxisText(a.Axis),
+                    HasData = a.HasData,
+                    Score = a.Score,
+                    ScoreText = a.HasData ? a.Score.ToString() : "—",
+                    BarWidth = a.HasData ? Math.Clamp(a.Score, 0, 100) * 1.6 : 0,
+                    FillBrush = MakeBrush(a.HasData ? HealthScoreService.ColorForScore(a.Score) : HealthScoreService.ColorUnknown)
+                });
+            }
+        }
+
+        RebuildHealthTrend();
+    }
+
+    /// <summary>Строит серию тренда Health Score по файлу истории (через SimpleChart).</summary>
+    private void RebuildHealthTrend()
+    {
+        List<HealthHistoryEntry> history;
+        try { history = _healthHistory.Load(); } catch { history = new List<HealthHistoryEntry>(); }
+
+        // SimpleChart рисует линию от двух точек — при 0/1 записи показываем заглушку.
+        if (history.Count < 2)
+        {
+            HasHealthHistory = false;
+            HealthTrendSeries = new List<ChartSeries>();
+            HealthHistoryEmptyText = history.Count == 0
+                ? LocOr("health_history_empty", "История пуста — сохраните проверку, чтобы увидеть тренд.")
+                : LocOr("health_history_pending", "Сохранена одна проверка — тренд появится после следующей.");
+            return;
+        }
+
+        HasHealthHistory = true;
+        HealthHistoryEmptyText = string.Empty;
+        HealthTrendSeries = new List<ChartSeries>
+        {
+            new ChartSeries
+            {
+                Name = LocOr("health_trend_series", "Health Score"),
+                Color = Color.FromRgb(0x4F, 0x8C, 0xFF),
+                Kind = SensorKind.Load, // fixed 0..100 scale, legend shows plain score (no "%")
+                Values = history.Select(e => (double)Math.Clamp(e.Score, 0, 100)).ToList(),
+                Times = history.Select(e => e.Timestamp).ToList()
+            }
+        };
+    }
+
+    private static string LevelText(HealthLevel level) => level switch
+    {
+        HealthLevel.Excellent => LocOr("health_level_excellent", "Отлично"),
+        HealthLevel.Good => LocOr("health_level_good", "Хорошо"),
+        HealthLevel.Fair => LocOr("health_level_fair", "Есть замечания"),
+        _ => LocOr("health_level_poor", "Плохо")
+    };
+
+    private static string AxisText(HealthAxis axis) => axis switch
+    {
+        HealthAxis.Smart => LocOr("health_axis_smart", "SMART"),
+        HealthAxis.Stress => LocOr("health_axis_stress", "Стресс-тесты"),
+        HealthAxis.Sensors => LocOr("health_axis_sensors", "Датчики"),
+        HealthAxis.Events => LocOr("health_axis_events", "Журнал событий"),
+        HealthAxis.Battery => LocOr("health_axis_battery", "Батарея"),
+        _ => LocOr("health_axis_devices", "Устройства")
+    };
+
+    private static string LocOr(string key, string fallback)
+    {
+        var value = Loc.Instance[key];
+        return string.IsNullOrEmpty(value) || value == key ? fallback : value;
+    }
+
+    private static Brush MakeBrush(string hex)
+    {
+        try
+        {
+            var color = (Color)ColorConverter.ConvertFromString(hex);
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+        catch
+        {
+            return Brushes.Gray;
         }
     }
 

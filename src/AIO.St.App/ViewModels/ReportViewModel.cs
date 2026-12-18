@@ -30,6 +30,7 @@ public partial class ReportViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(BuildCommand))]
     [NotifyCanExecuteChangedFor(nameof(BuildAiReportCommand))]
     [NotifyCanExecuteChangedFor(nameof(BuildPdfCommand))]
+    [NotifyCanExecuteChangedFor(nameof(BuildCertificateCommand))]
     private bool _isBuilding;
 
     [ObservableProperty]
@@ -51,6 +52,7 @@ public partial class ReportViewModel : ObservableObject
     public bool HasComparison => Comparison is not null;
 
     public string CompareButtonText => LocOr("report_compare_btn", "Сравнить отчёты…");
+    public string CertificateButtonText => LocOr("report_certificate_btn", "Сертификат PDF");
     public string CompareTitleText => LocOr("report_compare_title", "Сравнение отчётов");
     public string CompareColName => LocOr("report_compare_col_name", "Название");
     public string CompareColA => LocOr("report_compare_col_a", "A");
@@ -202,6 +204,39 @@ public partial class ReportViewModel : ObservableObject
         catch (Exception ex)
         {
             Status = string.Format(Loc.Instance["report_error"], ex.Message);
+        }
+        finally
+        {
+            IsBuilding = false;
+        }
+    }
+
+    /// <summary>Кнопка «Сертификат PDF»: «Сертификат стабильности» с хэшем SHA-256 и QR-кодом.</summary>
+    [RelayCommand(CanExecute = nameof(CanBuild))]
+    private async Task BuildCertificateAsync()
+    {
+        if (IsBuilding) return;
+        IsBuilding = true;
+        Status = Loc.Instance["report_building"];
+
+        try
+        {
+            var data = await Task.Run(() => CollectReportData());
+
+            var dir = ReportDir;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"aio-st-certificate-{DateTime.Now:yyyyMMdd-HHmm}.pdf");
+
+            await Task.Run(() => CertificateService.SaveCertificate(data, path));
+
+            FillVerdictLines(data);
+
+            AiReportPath = path;
+            Status = string.Format(LocOr("report_certificate_saved", "Сертификат сохранён: {0}"), path);
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(LocOr("report_certificate_error", "Ошибка сертификата: {0}"), ex.Message);
         }
         finally
         {
