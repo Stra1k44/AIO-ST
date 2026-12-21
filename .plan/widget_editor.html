@@ -5,93 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AIO-ST — редактор виджета</title>
 <style>
-  :root{
-    --bg:#14171c; --card:#1b2029; --line:#2a313d; --fg:#e6e8ec; --muted:#8b95a7; --accent:#4f8cff;
-  }
+  :root{ --card:#1b2029; --line:#2a313d; --fg:#e6e8ec; --muted:#8b95a7; --accent:#4f8cff; }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
-  body{
-    background:transparent; color:var(--fg);
-    font:14px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-    padding:0;
-  }
-  .wrap{display:flex; gap:16px; flex-wrap:wrap; padding:4px 0 16px}
-  .left{flex:1 1 320px; min-width:300px}
-  .right{flex:0 0 300px; min-width:260px}
-  h3{margin:0 0 8px; font-size:13px; color:var(--muted); font-weight:600; letter-spacing:.3px; text-transform:uppercase}
-  .hint{font-size:12px; color:var(--muted); margin:0 0 10px}
-  /* --- stage --- */
-  .stage{
-    position:relative; min-height:280px; padding:28px; border-radius:14px;
+  body{background:transparent;color:var(--fg);font:14px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  .wrap{display:flex;gap:16px;flex-wrap:wrap;padding:4px 0 16px}
+  .left{flex:1 1 320px;min-width:300px}
+  .right{flex:0 0 320px;min-width:280px}
+  h3{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.3px;text-transform:uppercase}
+  .hint{font-size:12px;color:var(--muted);margin:0 0 10px}
+  .stage{position:relative;min-height:320px;padding:28px;border-radius:14px;
     background:radial-gradient(120% 120% at 20% 0%, #222a36 0%, #12151a 60%, #0e1115 100%);
-    border:1px solid var(--line); overflow:hidden;
-    user-select:none; touch-action:none;
-  }
-  .stage .bgword{position:absolute; right:14px; bottom:10px; font-size:11px; color:#3a4351}
-  /* --- widget --- */
-  #widget{
-    position:absolute; left:28px; top:28px;
-    border-radius:12px;
-    display:flex; flex-direction:column;
-  }
-  .wrow{
-    display:flex; align-items:center; justify-content:space-between; gap:10px;
-    padding:2px 12px; cursor:grab;
-  }
-  .wrow .lbl{font-weight:600; font-size:12px; opacity:.65; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .wrow .val{font-family:Consolas, ui-monospace, monospace; font-weight:700; white-space:nowrap}
-  .wrow.dragover{outline:1px dashed var(--accent)}
-  .wbtn{
-    position:absolute; width:22px; height:22px; padding:0; margin:0;
-    border:0; background:transparent; color:#ffffff; opacity:.55; cursor:grab;
-    display:flex; align-items:center; justify-content:center;
-    touch-action:none;
-  }
+    border:1px solid var(--line);overflow:hidden;user-select:none;touch-action:none}
+  .stage .bgword{position:absolute;right:14px;bottom:10px;font-size:11px;color:#3a4351}
+  #widget{position:absolute;left:28px;top:28px;border-radius:12px;display:flex;flex-direction:column}
+  .wrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 12px;cursor:grab}
+  .wrow .lbl{font-weight:600;font-size:12px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wrow .val{font-family:Consolas,ui-monospace,monospace;font-weight:700;white-space:nowrap}
+  .wbtn{position:absolute;width:22px;height:22px;padding:0;border:0;background:transparent;color:#fff;opacity:.55;cursor:grab;display:flex;align-items:center;justify-content:center;touch-action:none}
   .wbtn:hover{opacity:1}
-  .wbtn svg{width:100%; height:100%; display:block; pointer-events:none}
-  .wbtn.dragging{opacity:1; cursor:grabbing}
-  /* --- controls --- */
-  .panel{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px}
-  .row{display:flex; align-items:center; gap:8px; margin:0 0 10px}
-  .row label{flex:0 0 92px; color:var(--muted); font-size:12px}
+  .wbtn svg{width:100%;height:100%;display:block;pointer-events:none}
+  .wbtn.dragging{opacity:1;cursor:grabbing}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .row{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+  .row label{flex:0 0 92px;color:var(--muted);font-size:12px}
   .row input[type=range]{flex:1}
-  .row .num{width:38px; text-align:right; font-variant-numeric:tabular-nums; font-size:12px; color:var(--fg)}
-  .chips{display:flex; flex-wrap:wrap; gap:6px}
-  .chip{
-    border:1px solid var(--line); background:#222833; color:var(--fg);
-    padding:3px 8px; border-radius:999px; font-size:12px; cursor:pointer;
-  }
-  .chip.off{opacity:.4; text-decoration:line-through}
-  .chip:focus{outline:2px solid var(--accent); outline-offset:1px}
-  .swatches{display:flex; flex-wrap:wrap; gap:6px}
-  .sw{width:22px; height:22px; border-radius:6px; border:2px solid transparent; cursor:pointer}
+  .row .num{width:38px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+  .chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#222833;color:var(--fg);padding:3px 6px 3px 9px;border-radius:999px;font-size:12px}
+  .chip button{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;padding:0 2px}
+  .chip button:hover{color:#ff6b6b}
+  .swatches{display:flex;flex-wrap:wrap;gap:6px}
+  .sw{width:22px;height:22px;border-radius:6px;border:2px solid transparent;cursor:pointer}
   .sw.sel{border-color:var(--accent)}
-  button.btn{
-    width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
-    background:#243045; color:var(--fg); cursor:pointer; font-size:13px;
-  }
+  button.btn,select.sel2{width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:#243045;color:var(--fg);cursor:pointer;font-size:13px}
   button.btn:hover{background:#2a3a55}
-  textarea#out{
-    width:100%; height:86px; margin-top:8px; resize:vertical;
-    background:#10141a; color:#9fb6d6; border:1px solid var(--line); border-radius:8px;
-    font:11px/1.35 Consolas, ui-monospace, monospace; padding:6px;
-  }
-  .seg{display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden}
-  .seg button{flex:1; padding:5px 6px; border:0; background:transparent; color:var(--muted); font-size:12px; cursor:pointer}
-  .seg button.on{background:#243045; color:var(--fg)}
+  button.btn:disabled{opacity:.4;cursor:default}
+  .addrow{display:flex;gap:6px;margin-bottom:8px}
+  .addrow select{flex:1;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:#10141a;color:var(--fg);font-size:12px;min-width:0}
+  .addrow button{flex:0 0 auto;width:auto}
+  textarea#out{width:100%;height:86px;margin-top:8px;resize:vertical;background:#10141a;color:#9fb6d6;border:1px solid var(--line);border-radius:8px;font:11px/1.35 Consolas,ui-monospace,monospace;padding:6px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{flex:1;padding:5px 6px;border:0;background:transparent;color:var(--muted);font-size:12px;cursor:pointer}
+  .seg button.on{background:#243045;color:var(--fg)}
   details{margin-top:6px}
-  summary{cursor:pointer; color:var(--muted); font-size:12px}
-  .orderlist{margin:6px 0 0; padding:0; list-style:none}
-  .orderlist li{display:flex; align-items:center; gap:6px; padding:3px 6px; margin-bottom:4px; background:#222833; border-radius:6px; font-size:12px; cursor:grab}
-  .orderlist li .g{color:var(--muted)}
-  .orderlist li .x{margin-left:auto; color:var(--muted); cursor:pointer; padding:0 4px}
+  summary{cursor:pointer;color:var(--muted);font-size:12px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="left">
     <h3>Макет виджета</h3>
-    <p class="hint">Тяните <b>строки</b> за любую точку — меняйте порядок. Тяните <b>⚙</b> и <b>✕</b> — они примагничиваются к углам (или ставятся куда захотите). Потом «Скопировать параметры» и пришлите мне.</p>
+    <p class="hint">Тяните <b>строки</b> — меняйте порядок. Тяните <b>⚙</b> и <b>✕</b> — примагничиваются к углам. Справа добавляйте/удаляйте датчики (до 12). Потом «Скопировать параметры».</p>
     <div class="stage" id="stage">
       <div class="bgword">рабочий стол</div>
       <div id="widget"></div>
@@ -99,243 +64,195 @@
   </div>
 
   <div class="right">
+    <h3>Показатели</h3>
+    <div class="panel" style="margin-bottom:12px">
+      <div class="addrow">
+        <select id="sensorSel"></select>
+        <button class="btn" id="addBtn" style="width:auto;padding:7px 10px">Добавить</button>
+      </div>
+      <div class="hint" id="cnt" style="margin:0 0 6px">Выбрано 0/12</div>
+      <div class="chips" id="chips"></div>
+    </div>
+
     <h3>Настройки</h3>
     <div class="panel">
-      <div class="row">
-        <label>Размер</label>
-        <input id="scale" type="range" min="0.8" max="1.6" step="0.05" value="1">
-        <span class="num" id="scaleN">1.0</span>
-      </div>
-      <div class="row">
-        <label>Прозрачность</label>
-        <input id="opacity" type="range" min="0" max="100" step="1" value="80">
-        <span class="num" id="opacityN">80</span>
-      </div>
-      <div class="row">
-        <label>Цвет цифр</label>
-        <div class="swatches" id="swatches"></div>
-      </div>
-      <div class="row">
-        <label>Значения</label>
-        <div class="seg" id="alignSeg">
-          <button data-a="right" class="on">справа</button>
-          <button data-a="left">слева</button>
-        </div>
-      </div>
-      <div class="row" style="display:block">
-        <label style="display:block;margin-bottom:4px">Показатели (1–12)</label>
-        <div class="chips" id="chips"></div>
-        <ul class="orderlist" id="order"></ul>
-      </div>
-      <div class="row" style="display:block">
-        <label style="display:block;margin-bottom:4px">Положение кнопок</label>
-        <div id="btnInfo" class="hint" style="margin:0"></div>
+      <div class="row"><label>Размер</label><input id="scale" type="range" min="0.8" max="1.6" step="0.05" value="1.25"><span class="num" id="scaleN">1.25</span></div>
+      <div class="row"><label>Прозрачность</label><input id="opacity" type="range" min="0" max="100" step="1" value="40"><span class="num" id="opacityN">40</span></div>
+      <div class="row"><label>Цвет цифр</label><div class="swatches" id="swatches"></div></div>
+      <div class="row"><label>Значения</label>
+        <div class="seg" id="alignSeg"><button data-a="right" class="on">справа</button><button data-a="left">слева</button></div>
       </div>
       <button class="btn" id="copyBtn">Скопировать параметры</button>
       <textarea id="out" readonly></textarea>
-      <details>
-        <summary>Сбросить к исходному виду</summary>
-        <button class="btn" id="resetBtn" style="margin-top:6px">Сбросить</button>
-      </details>
+      <details><summary>Сбросить</summary><button class="btn" id="resetBtn" style="margin-top:6px">Сбросить</button></details>
     </div>
   </div>
 </div>
 
 <script>
-const METRICS = [
-  { id:'cputemp',  label:'CPU темп',    value:'52°' },
-  { id:'cpuload',  label:'CPU нагрузка', value:'45 %' },
-  { id:'cpufreq',  label:'CPU частота',  value:'4.2 ГГц' },
-  { id:'gputemp',  label:'GPU темп',    value:'48°' },
-  { id:'gpuload',  label:'GPU нагрузка', value:'12 %' },
-  { id:'ram',      label:'RAM',          value:'47 %' },
-  { id:'disktemp', label:'Диск темп',    value:'41°' },
-  { id:'fan',      label:'Вентилятор',   value:'1200 об/мин' },
+const HW_CPU = 'Intel Core i7-14700F', HW_GPU = 'NVIDIA GeForce RTX 5060', HW_MB = 'Nuvoton NCT6687D';
+const SENSORS = [
+  { id:'Intel Core i7-14700F|CPU Package', label:'CPU Package', val:'52°' },
+  { id:'Intel Core i7-14700F|CPU Total', label:'CPU Total', val:'4 %' },
+  { id:'Intel Core i7-14700F|Core Max', label:'Core Max', val:'47°' },
+  { id:'Intel Core i7-14700F|Core Average', label:'Core Average', val:'9 %' },
+  { id:'Intel Core i7-14700F|CPU Core #1', label:'CPU Core #1', val:'3 %' },
+  { id:'Intel Core i7-14700F|CPU Core #1|Clock', label:'CPU Core #1 (Clock)', val:'4,2 ГГц' },
+  { id:'Intel Core i7-14700F|CPU Core #2', label:'CPU Core #2', val:'5 %' },
+  { id:'Intel Core i7-14700F|CPU Core #3', label:'CPU Core #3', val:'2 %' },
+  { id:'Intel Core i7-14700F|CPU Core #4', label:'CPU Core #4', val:'6 %' },
+  { id:'Intel Core i7-14700F|CPU Core #1|Temperature', label:'CPU Core #1 (Temp)', val:'49°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Core|Temperature', label:'GPU Core', val:'44°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Hot Spot', label:'GPU Hot Spot', val:'45°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Memory', label:'GPU Memory', val:'45°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Core|Load', label:'GPU Core (Load)', val:'6 %' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Core|Clock', label:'GPU Core (Clock)', val:'2,7 ГГц' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Memory|Clock', label:'GPU Memory (Clock)', val:'14,2 ГГц' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Memory|Load', label:'GPU Memory (Load)', val:'33 %' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Fan 1', label:'GPU Fan 1', val:'0 RPM' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Power', label:'GPU Power', val:'26 W' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Board Power', label:'GPU Board Power', val:'30 W' },
+  { id:'NVIDIA GeForce RTX 5060|D3D 3D', label:'D3D 3D', val:'5 %' },
+  { id:'NVIDIA GeForce RTX 5060|D3D Copy', label:'D3D Copy', val:'1 %' },
+  { id:'Generic Memory|Memory', label:'Memory', val:'48 %' },
+  { id:'Generic Memory|Virtual Memory', label:'Virtual Memory', val:'59 %' },
+  { id:'Nuvoton NCT6687D|+12V', label:'+12V', val:'12,0 V' },
+  { id:'Nuvoton NCT6687D|+5V', label:'+5V', val:'5,0 V' },
+  { id:'Nuvoton NCT6687D|+3.3V', label:'+3.3V', val:'3,3 V' },
+  { id:'Nuvoton NCT6687D|CPU Fan', label:'CPU Fan', val:'1200 RPM' },
+  { id:'Nuvoton NCT6687D|System Fan', label:'System Fan', val:'800 RPM' },
+  { id:'Nuvoton NCT6687D|Motherboard', label:'Motherboard', val:'35°' },
+  { id:'Nuvoton NCT6687D|CPU', label:'Motherboard CPU', val:'48°' },
+  { id:'KINGSTON SNV3S10|Temperature', label:'SSD Temperature', val:'41°' },
+  { id:'KINGSTON SNV3S10|Remaining Life', label:'SSD Life', val:'99 %' },
 ];
 const COLORS = ['#FFFFFF','#8FD3FF','#9BE6A8','#FFD54F','#FFA23D','#FF6B6B','#FF8FD0','#B39DFF'];
-const ROWS_PER_UNIT = 37, WIDTH = 240, PAD_Y = 0, BTN = 22, SNAP = 12;
+const ROWS_PER_UNIT = 37, WIDTH = 240, BTN = 22, SNAP = 12, MAX = 12;
+const INITIAL_ROWS = [
+  'Intel Core i7-14700F|Core Max',
+  'Intel Core i7-14700F|CPU Total',
+  'Intel Core i7-14700F|CPU Core #1|Clock',
+  'NVIDIA GeForce RTX 5060|GPU Hot Spot',
+  'NVIDIA GeForce RTX 5060|GPU Core|Load',
+  'Generic Memory|Virtual Memory',
+  'Nuvoton NCT6687D|+12V',
+  'Nuvoton NCT6687D|+5V',
+];
 
-let st = null;
 function defaults(){
-  return {
-    rows: ['cputemp','cpuload','gputemp','gpuload'],
-    scale: 1, opacity: 80, color: '#FFFFFF', align: 'right',
-    buttons: { settings: { x: null, y: null }, hide: { x: null, y: null } }
-  };
+  return { rows: [...INITIAL_ROWS], scale: 1.25, opacity: 40, color: '#FF6B6B', align: 'right',
+           buttons: { settings: { x: null, y: null }, hide: { x: null, y: null } } };
 }
-st = defaults();
-
+let st = defaults();
+const byId = id => SENSORS.find(s => s.id === id);
+const shortName = s => s.label.split(' (')[0];
 const widget = document.getElementById('widget');
-const stage = document.getElementById('stage');
 const GEO = {
   gear: 'M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.75 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.12-.55 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
   cross: 'M18.3 5.71a1 1 0 0 0-1.41 0L12 10.59 7.11 5.7A1 1 0 0 0 5.7 7.11L10.59 12 5.7 16.89a1 1 0 1 0 1.41 1.41L12 13.41l4.89 4.89a1 1 0 0 0 1.41-1.41L13.41 12l4.89-4.89a1 1 0 0 0 0-1.4z'
 };
-
-function hexA(hex, a){
-  const h = hex.replace('#','');
-  const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
-  return `rgba(${r},${g},${b},${a})`;
-}
+function hexA(hex, a){ const h = hex.replace('#',''); return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`; }
 
 function render(){
   const sc = st.scale;
-  const rows = st.rows.map(id => METRICS.find(m => m.id === id)).filter(Boolean);
+  const rows = st.rows.map(byId).filter(Boolean);
   const h = Math.max(1, rows.length) * ROWS_PER_UNIT * sc;
   widget.style.width = (WIDTH * sc) + 'px';
   widget.style.height = h + 'px';
   widget.style.background = hexA('#101418', st.opacity/100);
   widget.style.border = '1px solid ' + hexA('#ffffff', 0.33);
   widget.innerHTML = '';
-
-  rows.forEach((m, i) => {
+  rows.forEach(m => {
     const r = document.createElement('div');
-    r.className = 'wrow';
-    r.dataset.id = m.id;
+    r.className = 'wrow'; r.dataset.id = m.id;
     r.style.height = (ROWS_PER_UNIT * sc) + 'px';
     r.style.flexDirection = st.align === 'left' ? 'row-reverse' : 'row';
     r.style.padding = `0 ${Math.round(10*sc)}px`;
-    const l = document.createElement('span');
-    l.className = 'lbl'; l.textContent = m.label;
+    const l = document.createElement('span'); l.className = 'lbl'; l.textContent = shortName(m);
     l.style.color = hexA(st.color, .6); l.style.fontSize = (12*sc)+'px';
-    const v = document.createElement('span');
-    v.className = 'val'; v.textContent = m.value;
-    v.style.color = st.color; v.style.fontSize = (19*sc)+'px';
-    r.append(l, v);
-    makeRowDnD(r);
-    widget.appendChild(r);
+    const v = document.createElement('span'); v.className = 'val'; v.textContent = m.val;
+    v.style.color = st.color; v.style.fontSize = (18*sc)+'px';
+    r.append(l, v); makeRowDnD(r); widget.appendChild(r);
   });
-
-  // buttons
   ['settings','hide'].forEach(id => {
-    const b = document.createElement('button');
-    b.className = 'wbtn'; b.dataset.btn = id;
+    const b = document.createElement('button'); b.className = 'wbtn'; b.dataset.btn = id;
     b.title = id === 'settings' ? 'Настройки виджета' : 'Скрыть виджет';
     b.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${GEO[id === 'settings' ? 'gear' : 'cross']}"/></svg>`;
     b.style.width = b.style.height = (BTN*sc)+'px';
     const pos = st.buttons[id];
-    if (pos.x == null){
-      // default: top-right stacked: settings left of hide
-      const right = id === 'hide' ? 4*sc : (4 + BTN + 2)*sc;
-      b.style.right = right + 'px'; b.style.top = (4*sc)+'px'; b.style.left = 'auto';
-    } else {
-      b.style.left = pos.x + 'px'; b.style.top = pos.y + 'px'; b.style.right = 'auto';
-    }
-    makeBtnDrag(b, id);
-    widget.appendChild(b);
+    if (pos.x == null){ b.style.right = (id === 'hide' ? 4*sc : (4 + BTN + 2)*sc) + 'px'; b.style.top = (4*sc)+'px'; b.style.left = 'auto'; }
+    else { b.style.left = pos.x + 'px'; b.style.top = pos.y + 'px'; b.style.right = 'auto'; }
+    makeBtnDrag(b, id); widget.appendChild(b);
   });
-  renderChips(); renderOrder(); renderBtnInfo(); renderOut();
+  renderChips(); renderSel(); renderOut();
+}
+
+function renderSel(){
+  const sel = document.getElementById('sensorSel');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Добавить датчик…</option>';
+  SENSORS.filter(s => !st.rows.includes(s.id)).forEach(s => {
+    const o = document.createElement('option'); o.value = s.id; o.textContent = shortName(s) + ' — ' + s.val;
+    sel.appendChild(o);
+  });
+  sel.value = cur;
+  const add = document.getElementById('addBtn');
+  add.disabled = st.rows.length >= MAX || !sel.value;
 }
 
 function renderChips(){
-  const box = document.getElementById('chips');
-  box.innerHTML = '';
-  METRICS.forEach(m => {
-    const on = st.rows.includes(m.id);
-    const c = document.createElement('button');
-    c.className = 'chip' + (on ? '' : ' off');
-    c.textContent = m.label;
-    c.onclick = () => {
-      if (on) st.rows = st.rows.filter(x => x !== m.id);
-      else if (st.rows.length < 12) st.rows.push(m.id);
-      render();
+  const box = document.getElementById('chips'); box.innerHTML = '';
+  st.rows.forEach(id => {
+    const s = byId(id); if (!s) return;
+    const c = document.createElement('span'); c.className = 'chip';
+    c.innerHTML = `<span>${shortName(s)}</span><button title="Убрать">✕</button>`;
+    c.querySelector('button').onclick = () => {
+      if (st.rows.length <= 1) { document.getElementById('cnt').textContent = 'На виджете должен остаться хотя бы один датчик'; return; }
+      st.rows = st.rows.filter(x => x !== id); render();
     };
     box.appendChild(c);
   });
-  const cnt = document.createElement('span');
-  cnt.className = 'hint'; cnt.style.marginLeft = '6px';
-  cnt.textContent = `${st.rows.length}/12`;
-  box.appendChild(cnt);
+  document.getElementById('cnt').textContent = `Выбрано ${st.rows.length}/${MAX}`;
 }
 
-function renderOrder(){
-  const ul = document.getElementById('order');
-  ul.innerHTML = '';
-  st.rows.forEach((id, idx) => {
-    const m = METRICS.find(x => x.id === id); if (!m) return;
-    const li = document.createElement('li');
-    li.draggable = true; li.dataset.idx = idx;
-    li.innerHTML = `<span class="g">⠿</span><span>${m.label}</span><span class="x" title="убрать">✕</span>`;
-    li.querySelector('.x').onclick = (e) => { e.stopPropagation(); st.rows = st.rows.filter(x => x !== id); render(); };
-    li.ondragstart = e => { e.dataTransfer.setData('text/plain', idx); e.dataTransfer.effectAllowed='move'; };
-    li.ondragover = e => e.preventDefault();
-    li.ondrop = e => {
-      e.preventDefault();
-      const from = +e.dataTransfer.getData('text/plain');
-      const to = +li.dataset.idx;
-      if (from === to) return;
-      const [x] = st.rows.splice(from,1); st.rows.splice(to,0,x); render();
-    };
-    ul.appendChild(li);
-  });
-}
+function renderOut(){ document.getElementById('out').value = JSON.stringify(st, null, 0); }
 
-function renderBtnInfo(){
-  const parts = ['settings','hide'].map(id => {
-    const p = st.buttons[id];
-    return `${id === 'settings' ? '⚙' : '✕'}: ${p.x == null ? 'угол по умолчанию' : `x=${Math.round(p.x)}, y=${Math.round(p.y)}`}`;
-  });
-  document.getElementById('btnInfo').textContent = parts.join(' · ');
-}
-
-function renderOut(){
-  document.getElementById('out').value = JSON.stringify(st);
-}
-
-// --- row reorder by pointer ---
-let dragRow = null, dragIdx = -1, lastOver = null;
+let dragRow = null, dragIdx = -1;
 function makeRowDnD(el){
-  el.addEventListener('pointerdown', e => {
-    if (e.target.closest('.wbtn')) return;
-    el.setPointerCapture(e.pointerId);
-    dragRow = el; dragIdx = [...widget.querySelectorAll('.wrow')].indexOf(el);
-  });
+  el.addEventListener('pointerdown', e => { if (e.target.closest('.wbtn')) return; el.setPointerCapture(e.pointerId); dragRow = el; dragIdx = [...widget.querySelectorAll('.wrow')].indexOf(el); });
   el.addEventListener('pointermove', e => {
     if (dragRow !== el) return;
     const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.wrow');
     if (under && under !== el){
       const to = [...widget.querySelectorAll('.wrow')].indexOf(under);
-      if (to >= 0 && to !== dragIdx){
-        const [x] = st.rows.splice(dragIdx,1); st.rows.splice(to,0,x);
-        dragIdx = to; render();
-      }
+      if (to >= 0 && to !== dragIdx){ const [x] = st.rows.splice(dragIdx,1); st.rows.splice(to,0,x); dragIdx = to; render(); }
     }
   });
   el.addEventListener('pointerup', () => { dragRow = null; });
   el.addEventListener('pointercancel', () => { dragRow = null; });
 }
 
-// --- button drag with corner snap ---
 function makeBtnDrag(b, id){
   let dx = 0, dy = 0, dragging = false;
   b.addEventListener('pointerdown', e => {
-    e.preventDefault(); e.stopPropagation();
-    b.setPointerCapture(e.pointerId);
-    const r = b.getBoundingClientRect(), w = widget.getBoundingClientRect();
-    dx = e.clientX - r.left; dy = e.clientY - r.top;
-    dragging = true;
-    b.classList.add('dragging');
+    e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId);
+    const r = b.getBoundingClientRect(); dx = e.clientX - r.left; dy = e.clientY - r.top;
+    dragging = true; b.classList.add('dragging');
   });
   b.addEventListener('pointermove', e => {
     if (!dragging) return;
-    const w = widget.getBoundingClientRect();
-    let x = e.clientX - dx - w.left, y = e.clientY - dy - w.top;
+    const w = widget.getBoundingClientRect(); let x = e.clientX - dx - w.left, y = e.clientY - dy - w.top;
     const bw = b.offsetWidth, bh = b.offsetHeight;
-    // snap to corners
     if (x < SNAP) x = 0; else if (x > w.width - bw - SNAP) x = w.width - bw;
     if (y < SNAP) y = 0; else if (y > w.height - bh - SNAP) y = w.height - bh;
-    x = Math.max(0, Math.min(w.width - bw, x));
-    y = Math.max(0, Math.min(w.height - bh, y));
-    // store relative to scale
+    x = Math.max(0, Math.min(w.width - bw, x)); y = Math.max(0, Math.min(w.height - bh, y));
     st.buttons[id] = { x: Math.round(x / st.scale * 10)/10, y: Math.round(y / st.scale * 10)/10 };
-    b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.right = 'auto';
-    renderBtnInfo(); renderOut();
+    b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.right = 'auto'; renderOut();
   });
   b.addEventListener('pointerup', () => { dragging = false; b.classList.remove('dragging'); });
   b.addEventListener('pointercancel', () => { dragging = false; b.classList.remove('dragging'); });
 }
 
-// --- controls ---
 const scaleEl = document.getElementById('scale');
 scaleEl.oninput = () => { st.scale = parseFloat(scaleEl.value); document.getElementById('scaleN').textContent = st.scale.toFixed(2); render(); };
 const opEl = document.getElementById('opacity');
@@ -343,34 +260,28 @@ opEl.oninput = () => { st.opacity = parseInt(opEl.value,10); document.getElement
 
 const swBox = document.getElementById('swatches');
 COLORS.forEach(c => {
-  const s = document.createElement('div');
-  s.className = 'sw' + (c === st.color ? ' sel' : '');
-  s.style.background = c; s.title = c;
+  const s = document.createElement('div'); s.className = 'sw' + (c === st.color ? ' sel' : ''); s.style.background = c; s.title = c;
   s.onclick = () => { st.color = c; [...swBox.children].forEach(x => x.classList.toggle('sel', x.title === c)); render(); };
   swBox.appendChild(s);
 });
-
 document.querySelectorAll('#alignSeg button').forEach(btn => {
-  btn.onclick = () => {
-    st.align = btn.dataset.a;
-    document.querySelectorAll('#alignSeg button').forEach(x => x.classList.toggle('on', x === btn));
-    render();
-  };
+  btn.onclick = () => { st.align = btn.dataset.a; document.querySelectorAll('#alignSeg button').forEach(x => x.classList.toggle('on', x === btn)); render(); };
 });
 
+document.getElementById('addBtn').onclick = () => {
+  const id = document.getElementById('sensorSel').value;
+  if (!id || st.rows.length >= MAX) return;
+  st.rows.push(id); render();
+};
+document.getElementById('sensorSel').onchange = () => renderSel();
 document.getElementById('copyBtn').onclick = async () => {
-  const txt = JSON.stringify(st);
-  document.getElementById('out').value = txt;
+  const txt = JSON.stringify(st); document.getElementById('out').value = txt;
   try { await navigator.clipboard.writeText(txt); } catch {}
-  const b = document.getElementById('copyBtn');
-  const old = b.textContent; b.textContent = 'Скопировано ✓';
-  setTimeout(() => b.textContent = old, 1200);
+  const b = document.getElementById('copyBtn'); const old = b.textContent; b.textContent = 'Скопировано ✓'; setTimeout(() => b.textContent = old, 1200);
 };
 document.getElementById('resetBtn').onclick = () => {
-  st = defaults();
-  scaleEl.value = 1; document.getElementById('scaleN').textContent = '1.0';
-  opEl.value = 80; document.getElementById('opacityN').textContent = '80';
-  render();
+  st = defaults(); scaleEl.value = 1.25; document.getElementById('scaleN').textContent = '1.25';
+  opEl.value = 40; document.getElementById('opacityN').textContent = '40'; render();
 };
 
 render();

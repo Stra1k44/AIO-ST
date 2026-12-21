@@ -69,7 +69,7 @@ public static class WidgetHost
             }
             if (main is not null)
             {
-                main.ShowSettingsPage();
+                main.ShowWidgetPage();
                 return;
             }
             if (app.MainWindow is { } other)

@@ -58,9 +58,9 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Binding="{Binding Hardware}" Width="1.0*" />
-                    <DataGridTextColumn Binding="{Binding Name}" Width="1.5*" />
-                    <DataGridTextColumn Binding="{Binding Value, StringFormat='{}{0:0.##}'}" Width="0.8*" />
+                    <DataGridTextColumn Binding="{Binding Hardware}" Width="1.1*" MinWidth="92" />
+                    <DataGridTextColumn Binding="{Binding Name}" Width="1.3*" />
+                    <DataGridTextColumn Binding="{Binding Value, StringFormat='{}{0:0.##}'}" Width="1.1*" MinWidth="86" />
                     <DataGridTextColumn Binding="{Binding Unit}" Width="0.5*" />
                     <DataGridTextColumn Binding="{Binding Min, StringFormat='{}{0:0.##}'}" Width="0.7*" />
                     <DataGridTextColumn Binding="{Binding Max, StringFormat='{}{0:0.##}'}" Width="0.7*" />

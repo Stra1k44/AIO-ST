@@ -160,6 +160,29 @@ public sealed class HardwareCollector : IHardwareCollector
             Warn("Battery", ex);
             info.BatteryInfo = new BatteryInfo();
         }
+
+        // Win32_PortableBattery is often empty (or reports zero capacities): fall back to
+        // BATTERY_INFORMATION IOCTL, root\WMI BatteryFullChargedCapacity and finally
+        // powercfg /batteryreport HTML. On desktops without a battery every source is skipped/empty.
+        try
+        {
+            var b = info.BatteryInfo ?? new BatteryInfo();
+            bool needsCapacity = b.DesignCapacity <= 0 || b.FullChargeCapacity <= 0;
+            if (b.Present && (needsCapacity || b.CycleCount <= 0))
+            {
+                var fallback = BatteryFallback.Query(allowPowerCfg: needsCapacity);
+                BatteryFallback.Apply(b, fallback);
+            }
+            else if (!b.Present)
+            {
+                // Win32_Battery may be empty while the battery device still answers IOCTL.
+                var probe = BatteryFallback.QueryBatteryDevices();
+                if (probe.HasAny)
+                    BatteryFallback.Apply(b, BatteryFallback.Query(allowPowerCfg: true));
+            }
+            info.BatteryInfo = b;
+        }
+        catch (Exception ex) { Warn("BatteryFallback", ex); }
     }
 
     private static void CollectDisks(HardwareInfo info)

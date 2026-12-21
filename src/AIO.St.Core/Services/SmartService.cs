@@ -328,7 +328,9 @@ public sealed class SmartService : ISmartService
         // WMI reliability counters are often empty even when elevated
         // (MSFT_StorageReliabilityCounter). For NVMe disks fall back to the
         // direct NVMe health log IOCTL.
-        if (info.Wear == 0 && info.PowerOnHours == 0 && info.TemperatureC == 0)
+        // WMI often gives Wear/Temperature but not PowerOnHours (or vice versa) - run the
+        // NVMe health-log fallback whenever any field is still missing.
+        if (info.Wear == 0 || info.PowerOnHours <= 0 || info.TemperatureC == 0)
             TryApplyNvmeFallback(info, disk, diskNumber);
 
         // Last resort for SATA/ATA disks: direct SMART IOCTL when the storage
@@ -380,12 +382,14 @@ public sealed class SmartService : ISmartService
             var health = NvmeSmart.TryRead(number);
             if (health == null) return;
 
-            if (health.TemperatureC > 0) info.TemperatureC = health.TemperatureC;
-            info.PowerOnHours = health.PowerOnHours;
-            info.Wear = health.Wear;
-            info.ReadErrors = health.MediaErrors;
-            info.WriteErrors = 0;
-            info.Health = health.CriticalWarning != 0 ? "WARNING" : "OK";
+            // Fill only the gaps - never overwrite valid WMI values with NVMe-log ones.
+            if (health.TemperatureC > 0 && info.TemperatureC == 0) info.TemperatureC = health.TemperatureC;
+            if (health.PowerOnHours > 0) info.PowerOnHours = health.PowerOnHours;
+            if (info.Wear == 0) info.Wear = health.Wear;
+            if (info.ReadErrors < 0) info.ReadErrors = health.MediaErrors;
+            if (info.WriteErrors < 0) info.WriteErrors = 0;
+            if (health.CriticalWarning != 0) info.Health = "WARNING";
+            else if (string.IsNullOrEmpty(info.Health) || info.Health == "Unknown") info.Health = "OK";
         }
         catch (Exception ex) { Warn("nvme", ex); }
     }

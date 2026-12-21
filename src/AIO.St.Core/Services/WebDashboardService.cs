@@ -569,47 +569,122 @@ public sealed class WebDashboardService : IDisposable
         return res;
     }
 
-    /// <summary>Primary LAN IPv4 address of this PC (empty when none found).</summary>
-    public static string GetLocalIPv4() => GetLocalIPv4s().FirstOrDefault() ?? string.Empty;
+    /// <summary>
+    /// One adapter as seen when selecting the LAN address (plain data so the selection is testable).
+    /// </summary>
+    public sealed record LanAdapterCandidate(
+        string Name,
+        string Description,
+        NetworkInterfaceType Type,
+        OperationalStatus Status,
+        IReadOnlyList<string> Ipv4Addresses);
 
     /// <summary>
-    /// Local IPv4 addresses suitable for LAN access: Up, non-loopback, non-APIPA (169.254.x.x),
-    /// private LAN ranges and physical adapters preferred over virtual ones.
+    /// Adapter name/description markers of virtual, tunnel, debug or otherwise non-LAN adapters
+    /// that must never be offered to a phone on the local Wi-Fi (case-insensitive substring match).
     /// </summary>
-    public static IReadOnlyList<string> GetLocalIPv4s()
+    public static readonly string[] VirtualAdapterMarkers =
     {
+        "kerio",             // Kerio Virtual Network Adapter
+        "parsec",            // Parsec Virtual Display Adapter
+        "wan miniport",      // WAN Miniport (IKEv2/IP/PPPOE/PPTP/SSTP)
+        "kernel debug",      // Microsoft Kernel Debug Network Adapter
+        "hyper-v",           // Hyper-V Virtual Ethernet Adapter
+        "vethernet",         // Hyper-V Default Switch
+        "wsl",               // WSL virtual switch
+        "loopback",          // Microsoft Loopback / KM-TEST
+        "bluetooth",         // Bluetooth PAN
+        "vmware",            // VMware VMnet adapters
+        "virtualbox",        // VirtualBox Host-Only
+        "vbox",
+        "teredo",            // Teredo Tunneling Pseudo-Interface
+        "isatap",            // ISATAP tunnel
+        "virtual",           // any "Virtual ..." adapter
+        "vpn",               // VPN client adapters
+        "wireguard",         // WireGuard tunnel
+        "openvpn",
+        "tap-windows",       // TAP-Windows adapters
+        "wintun",
+        "tailscale",
+        "zerotier",
+        "hamachi",
+        "tunnel"
+    };
+
+    /// <summary>True when an adapter name/description belongs to a virtual/non-LAN adapter.</summary>
+    public static bool IsVirtualAdapterName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        foreach (var marker in VirtualAdapterMarkers)
+        {
+            if (name!.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>True for adapter types that can carry a LAN (Ethernet / Wi-Fi and close variants).</summary>
+    public static bool IsPhysicalLanAdapterType(NetworkInterfaceType type) =>
+        type == NetworkInterfaceType.Ethernet ||
+        type == NetworkInterfaceType.GigabitEthernet ||
+        type == NetworkInterfaceType.FastEthernetT ||
+        type == NetworkInterfaceType.FastEthernetFx ||
+        type == NetworkInterfaceType.Ethernet3Megabit ||
+        type == NetworkInterfaceType.Wireless80211;
+
+    /// <summary>True when the IPv4 literal is in a private LAN range (192.168/16, 10/8, 172.16-31/12).</summary>
+    public static bool IsPrivateLanIPv4(IPAddress? address)
+    {
+        if (address is null || address.AddressFamily != AddressFamily.InterNetwork) return false;
+        var b = address.GetAddressBytes();
+        if (b.Length != 4) return false;
+        if (b[0] == 192 && b[1] == 168) return true;
+        if (b[0] == 10) return true;
+        if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Selects LAN IPv4 addresses from adapter snapshots, best first.
+    /// Virtual/tunnel/debug/loopback/Bluetooth adapters are excluded; physical Ethernet/Wi-Fi
+    /// adapters with private addresses win (192.168.* then 10.* then 172.16-31.*); non-private
+    /// addresses of physical adapters are kept only as a last-resort fallback.
+    /// </summary>
+    public static IReadOnlyList<string> SelectLanIPv4s(IEnumerable<LanAdapterCandidate>? adapters)
+    {
+        if (adapters is null) return Array.Empty<string>();
         var found = new List<(string Ip, int Score)>();
         try
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in adapters)
             {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                if (ni is null) continue;
+                if (ni.Status != OperationalStatus.Up) continue;
+                if (ni.Type == NetworkInterfaceType.Loopback || ni.Type == NetworkInterfaceType.Tunnel ||
+                    ni.Type == NetworkInterfaceType.Ppp)
+                    continue;
 
-                var name = ni.Name + " " + ni.Description;
-                var virtualAdapter =
-                    name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("VMware", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("Loopback", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase);
+                var names = (ni.Name ?? string.Empty) + " " + (ni.Description ?? string.Empty);
+                if (IsVirtualAdapterName(names)) continue;
 
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                var physical = IsPhysicalLanAdapterType(ni.Type);
+                if (ni.Ipv4Addresses is null) continue;
+
+                foreach (var raw in ni.Ipv4Addresses)
                 {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    var ip = ua.Address;
+                    if (!IPAddress.TryParse(raw?.Trim(), out var ip)) continue;
+                    if (ip.AddressFamily != AddressFamily.InterNetwork) continue;
                     if (IPAddress.IsLoopback(ip)) continue;
                     var b = ip.GetAddressBytes();
                     if (b.Length != 4) continue;
                     if (b[0] == 169 && b[1] == 254) continue; // APIPA / link-local
+                    if (b[0] == 0 || b[0] >= 224) continue;    // unspecified / multicast / broadcast
 
-                    var score = 0;
+                    int score;
                     if (b[0] == 192 && b[1] == 168) score = 0;
-                    else if (b[0] == 10) score = 1;
-                    else if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) score = 2;
-                    else score = 3;
-                    if (virtualAdapter) score += 10;
+                    else if (b[0] == 10) score = 2;
+                    else if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) score = 4;
+                    else score = 80; // public / other: fallback only
+                    if (!physical) score += 10;
                     found.Add((ip.ToString(), score));
                 }
             }
@@ -621,6 +696,43 @@ public sealed class WebDashboardService : IDisposable
             .Select(x => x.Ip)
             .Distinct()
             .ToList();
+    }
+
+    /// <summary>Primary LAN IPv4 address of this PC (empty when none found).</summary>
+    public static string GetLocalIPv4() => GetLocalIPv4s().FirstOrDefault() ?? string.Empty;
+
+    /// <summary>
+    /// Local IPv4 addresses suitable for LAN access: Up, non-loopback, non-APIPA (169.254.x.x),
+    /// virtual/tunnel adapters excluded, physical Ethernet/Wi-Fi with private LAN addresses first.
+    /// </summary>
+    public static IReadOnlyList<string> GetLocalIPv4s()
+    {
+        var candidates = new List<LanAdapterCandidate>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                try
+                {
+                    if (ni is null) continue;
+                    var ips = new List<string>();
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        ips.Add(ua.Address.ToString());
+                    }
+                    candidates.Add(new LanAdapterCandidate(
+                        ni.Name ?? string.Empty,
+                        ni.Description ?? string.Empty,
+                        ni.NetworkInterfaceType,
+                        ni.OperationalStatus,
+                        ips));
+                }
+                catch { /* adapter disappeared / not readable */ }
+            }
+        }
+        catch { /* no network stack available — empty list */ }
+        return SelectLanIPv4s(candidates);
     }
 
     private static Task WriteAsync(HttpListenerResponse response, string contentType, string body) =>

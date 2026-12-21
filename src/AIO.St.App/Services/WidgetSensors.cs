@@ -1,5 +1,6 @@
 using System.Globalization;
 using AIO.St.Core.Models;
+using AIO.St.Core.Services;
 
 namespace AIO.St.App.Services;
 
@@ -229,31 +230,6 @@ public static class WidgetSensors
 
     // ---------------------------------------------------------------- legacy mapping
 
-    private static bool IsGpuHardware(string hw) =>
-        hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
-        || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
-        || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
-        || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
-        || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsCpuHardware(string hw, string name) =>
-        !IsGpuHardware(hw) && (hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                               || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                               || hw.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                               || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase)
-                               || name.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsMemHardware(string hw, string name)
-    {
-        bool isGpu = IsGpuHardware(hw);
-        bool isCpu = hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                     || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                     || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase);
-        return !isGpu && !isCpu && (hw.Contains("Memory", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("RAM", StringComparison.OrdinalIgnoreCase)
-                                    || name.Contains("Memory", StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>
     /// Maps an old fixed metric key to the real sensor it used to read (same classification
     /// as AlertsService/old WidgetWindow): CPU temp (Package/Core Max/Tctl/Tdie, skipping
@@ -274,10 +250,9 @@ public static class WidgetSensors
             if (s is null) continue;
             double val = s.Value;
             if (double.IsNaN(val) || double.IsInfinity(val)) continue;
-            string hw = s.Hardware ?? string.Empty;
             string name = s.Name ?? string.Empty;
-            bool isGpu = IsGpuHardware(hw);
-            bool isCpu = IsCpuHardware(hw, name);
+            bool isGpu = SensorClassifier.IsGpu(s);
+            bool isCpu = SensorClassifier.IsCpu(s);
 
             switch (s.Kind)
             {
@@ -317,17 +292,14 @@ public static class WidgetSensors
                         else
                             cpuLoadFallback = MaxItem(cpuLoadFallback, s);
                     }
-                    else if (IsMemHardware(hw, name))
+                    else if (SensorClassifier.IsMemory(s))
                     {
                         ram = MaxItem(ram, s);
                     }
                     break;
 
                 case SensorKind.Clock when val > 0:
-                    if (!isGpu && (hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                                   || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                                   || hw.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                                   || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase)))
+                    if (isCpu)
                         cpuClock = MaxItem(cpuClock, s);
                     break;
             }
@@ -338,7 +310,9 @@ public static class WidgetSensors
             "cputemp" => cpuTempPref ?? cpuTempFallback,
             "gputemp" => gpuTemp,
             "cpuload" => cpuLoadPref ?? cpuLoadFallback,
-            "gpuload" => gpuLoadPref ?? gpuLoadFallback,
+            "gpuload" => gpuLoadPref is not null && gpuLoadPref.Value > 0
+                ? gpuLoadPref
+                : (gpuLoadFallback ?? gpuLoadPref),
             "ram" => ram,
             "cpufreq" => cpuClock,
             _ => null

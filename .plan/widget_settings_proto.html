@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIO-ST — карточка «Виджет» (прототип)</title>
+<style>
+  :root{ --card:#1b2029; --line:#2a313d; --fg:#e6e8ec; --muted:#8b95a7; --accent:#4f8cff; --danger:#ff6b6b; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:transparent;color:var(--fg);font:14px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  .wrap{display:flex;gap:16px;flex-wrap:wrap;padding:4px 0 16px;align-items:flex-start}
+  .card{flex:0 1 520px;min-width:300px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h2{margin:0 0 4px;font-size:16px}
+  .muted{color:var(--muted);font-size:12px}
+  .head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px}
+  .head b{font-size:13px;font-weight:600}
+  .btn{padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:#243045;color:var(--fg);cursor:pointer;font-size:12px;white-space:nowrap}
+  .btn:hover{background:#2a3a55}
+  .btn:disabled{opacity:.4;cursor:default}
+  .slots{display:flex;flex-direction:column;gap:6px;max-height:360px;overflow:auto;padding-right:4px}
+  .slot{display:flex;align-items:center;gap:6px}
+  .slot select{flex:1;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:#10141a;color:var(--fg);font-size:13px;min-width:0}
+  .mini{width:26px;height:26px;padding:0;border-radius:8px;border:1px solid var(--line);background:#243045;color:var(--fg);cursor:pointer;font-size:12px;line-height:1}
+  .mini:hover{background:#3a2a2e;color:var(--danger);border-color:#5a3038}
+  .status{color:var(--muted);font-size:12px;margin-top:8px;min-height:16px}
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .row > span.k{flex:0 0 150px;color:var(--muted);font-size:12px}
+  .row input[type=range]{flex:1}
+  .row .num{width:40px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+  select.sz{width:auto;padding:7px 10px}
+  .swatches{display:flex;flex-wrap:wrap;gap:6px}
+  .sw{width:22px;height:22px;border-radius:6px;border:2px solid transparent;cursor:pointer}
+  .sw.sel{border-color:var(--accent)}
+  .widget{border-radius:12px;display:inline-flex;flex-direction:column;border:1px solid rgba(255,255,255,.33);overflow:hidden}
+  .wrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 10px}
+  .wrow .l{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wrow .v{font-family:Consolas,ui-monospace,monospace;font-weight:700;white-space:nowrap}
+  .whead{position:relative;height:20px}
+  .wbtn{position:absolute;top:2px;width:18px;height:18px;border:0;background:transparent;color:#fff;opacity:.6;display:flex;align-items:center;justify-content:center}
+  .wbtn svg{width:100%;height:100%}
+  .whead .wbtn:nth-child(1){right:26px}
+  .whead .wbtn:nth-child(2){right:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h2>Виджет</h2>
+    <div class="muted">Датчики, размер, прозрачность и цвет применяются к виджету сразу, без перезапуска.</div>
+
+    <div class="head">
+      <b>Датчики</b>
+      <span style="display:flex;align-items:center;gap:8px">
+        <span class="muted" id="cnt">Выбрано 0/12</span>
+        <button class="btn" id="addBtn">+ Датчик</button>
+      </span>
+    </div>
+    <div class="slots" id="slots"></div>
+    <div class="status" id="status"></div>
+
+    <div class="row">
+      <span class="k">Размер</span>
+      <select class="sz" id="sizeSel">
+        <option value="0.85">Маленький</option>
+        <option value="1" selected>Обычный</option>
+        <option value="1.25">Крупный</option>
+      </select>
+    </div>
+    <div class="row">
+      <span class="k">Прозрачность фона, %</span>
+      <input id="opacity" type="range" min="0" max="100" step="1" value="80">
+      <span class="num" id="opacityN">80</span>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <span class="k" style="padding-top:2px">Цвет цифр</span>
+      <div class="swatches" id="swatches"></div>
+    </div>
+  </div>
+
+  <div class="card" style="flex:0 1 320px">
+    <h2 style="font-size:14px;margin-bottom:8px">Превью</h2>
+    <div id="widget" class="widget"></div>
+  </div>
+</div>
+
+<script>
+const MAX = 12;
+const SENSORS = [
+  { id:'Intel Core i7-14700F|CPU Package', label:'CPU Package', val:'52°' },
+  { id:'Intel Core i7-14700F|CPU Total', label:'CPU Total', val:'4 %' },
+  { id:'Intel Core i7-14700F|Core Max', label:'Core Max', val:'47°' },
+  { id:'Intel Core i7-14700F|CPU Core #1|Clock', label:'CPU Core #1', val:'4,2 ГГц' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Core|Temperature', label:'GPU Core', val:'44°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Hot Spot', label:'GPU Hot Spot', val:'45°' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Core|Load', label:'GPU Core', val:'6 %' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Memory|Load', label:'GPU Memory', val:'33 %' },
+  { id:'NVIDIA GeForce RTX 5060|GPU Fan 1', label:'GPU Fan 1', val:'0 RPM' },
+  { id:'Generic Memory|Memory', label:'Memory', val:'48 %' },
+  { id:'Generic Memory|Virtual Memory', label:'Virtual Memory', val:'59 %' },
+  { id:'Nuvoton NCT6687D|+12V', label:'+12V', val:'12,0 V' },
+  { id:'Nuvoton NCT6687D|+5V', label:'+5V', val:'5,0 V' },
+  { id:'Nuvoton NCT6687D|CPU Fan', label:'CPU Fan', val:'1200 RPM' },
+  { id:'Nuvoton NCT6687D|Motherboard', label:'Motherboard', val:'35°' },
+  { id:'KINGSTON SNV3S10|Temperature', label:'SSD Temperature', val:'41°' },
+];
+const COLORS = ['#FFFFFF','#8FD3FF','#9BE6A8','#FFD54F','#FFA23D','#FF6B6B','#FF8FD0','#B39DFF'];
+const byId = id => SENSORS.find(s => s.id === id);
+
+// slots: each slot = sensor id or "" (empty, to be picked from the dropdown) — exactly like monitoring charts
+let st = {
+  slots: ['Intel Core i7-14700F|Core Max','Intel Core i7-14700F|CPU Total','Intel Core i7-14700F|CPU Core #1|Clock','NVIDIA GeForce RTX 5060|GPU Hot Spot','NVIDIA GeForce RTX 5060|GPU Core|Load','Generic Memory|Virtual Memory','Nuvoton NCT6687D|+12V','Nuvoton NCT6687D|+5V'],
+  scale: 1, opacity: 80, color: '#FFFFFF'
+};
+const $ = id => document.getElementById(id);
+function hexA(h,a){ h=h.replace('#',''); return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`; }
+function setStatus(t){ $('status').textContent = t; }
+
+function render(){
+  const box = $('slots'); box.innerHTML = '';
+  st.slots.forEach((id, i) => {
+    const row = document.createElement('div'); row.className = 'slot';
+    const sel = document.createElement('select');
+    sel.innerHTML = '<option value="">Добавить датчик…</option>' +
+      SENSORS.map(s => `<option value="${s.id}"${s.id === id ? ' selected' : ''}>${s.label} — ${s.val}</option>`).join('');
+    sel.onchange = () => { st.slots[i] = sel.value; setStatus(''); render(); };
+    const x = document.createElement('button'); x.className = 'mini'; x.textContent = '✕'; x.title = 'Убрать датчик';
+    x.onclick = () => {
+      if (st.slots.length <= 1) { setStatus('На виджете должен остаться хотя бы один датчик'); return; }
+      st.slots.splice(i, 1); setStatus(''); render();
+    };
+    row.append(sel, x);
+    box.appendChild(row);
+  });
+  const chosen = st.slots.filter(Boolean).length;
+  $('cnt').textContent = `Выбрано ${chosen}/12`;
+  $('addBtn').disabled = st.slots.length >= MAX;
+
+  // widget preview
+  const sc = st.scale, rows = st.slots.filter(Boolean).map(byId).filter(Boolean);
+  const w = $('widget'); w.innerHTML='';
+  w.style.background = hexA('#101418', st.opacity/100);
+  const head = document.createElement('div'); head.className='whead';
+  head.innerHTML = '<button class="wbtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.75 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.12-.55 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button><button class="wbtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.3 5.71a1 1 0 0 0-1.41 0L12 10.59 7.11 5.7A1 1 0 0 0 5.7 7.11L10.59 12 5.7 16.89a1 1 0 1 0 1.41 1.41L12 13.41l4.89 4.89a1 1 0 0 0 1.41-1.41L13.41 12l4.89-4.89a1 1 0 0 0 0-1.4z"/></svg></button>';
+  w.appendChild(head);
+  rows.forEach(m => {
+    const r = document.createElement('div'); r.className='wrow';
+    r.style.height = (37*sc)+'px'; r.style.padding = `0 ${Math.round(10*sc)}px`;
+    r.innerHTML = `<span class="l" style="color:${hexA(st.color,.6)};font-size:${12*sc}px">${m.label}</span><span class="v" style="color:${st.color};font-size:${18*sc}px">${m.val}</span>`;
+    w.appendChild(r);
+  });
+
+  const sb = $('swatches'); sb.innerHTML='';
+  COLORS.forEach(c => { const s=document.createElement('div'); s.className='sw'+(c===st.color?' sel':''); s.style.background=c; s.title=c;
+    s.onclick=()=>{ st.color=c; render(); }; sb.appendChild(s); });
+}
+
+$('addBtn').onclick = () => {
+  if (st.slots.length >= MAX) { setStatus('Можно выбрать не более 12 датчиков'); return; }
+  st.slots.push(''); setStatus(''); render();
+  const sels = document.querySelectorAll('#slots select'); if (sels.length) sels[sels.length - 1].focus();
+};
+$('sizeSel').onchange = () => { st.scale = parseFloat($('sizeSel').value); render(); };
+$('opacity').oninput = () => { st.opacity = parseInt($('opacity').value,10); $('opacityN').textContent = $('opacity').value; render(); };
+render();
+</script>
+</body>
+</html>

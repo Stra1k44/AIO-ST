@@ -98,6 +98,52 @@ public class VerdictTests
     }
 
     [Fact]
+    public void Smart_NegativeHours_WithZeroCounters_IsUnknown_WithAdminHint()
+    {
+        // -1 is the "not reported" sentinel; it must not be treated as a real counter value.
+        var disk = GoodDisk();
+        disk.PowerOnHours = -1;
+        disk.Wear = 0;
+        disk.TemperatureC = 0;
+        var item = Eval(smart: new List<SmartInfo> { disk }).First(i => i.Area == VerdictService.AreaSmart);
+
+        Assert.Equal(VerdictStatus.Unknown, item.Status);
+        Assert.Contains("администратора", item.Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Smart_MissingHours_ShowsDash_NotMinusOne()
+    {
+        // Kingston NVMe: temperature and wear are reported, PowerOnHours is -1.
+        var disk = GoodDisk();
+        disk.PowerOnHours = -1;
+        disk.Wear = 0;
+        disk.TemperatureC = 34;
+        var item = Eval(smart: new List<SmartInfo> { disk }).First(i => i.Area == VerdictService.AreaSmart);
+
+        Assert.Equal(VerdictStatus.Ok, item.Status);
+        Assert.Contains("— ч", item.Detail);
+        Assert.Contains("34 °C", item.Detail);
+        Assert.DoesNotContain("-1", item.Detail);
+    }
+
+    [Fact]
+    public void Smart_ZeroTemperature_ShowsDash_NotZeroDegrees()
+    {
+        // Samsung SATA: hours and wear are reported, temperature is 0.
+        var disk = GoodDisk();
+        disk.PowerOnHours = 100;
+        disk.Wear = 0;
+        disk.TemperatureC = 0;
+        var item = Eval(smart: new List<SmartInfo> { disk }).First(i => i.Area == VerdictService.AreaSmart);
+
+        Assert.Equal(VerdictStatus.Ok, item.Status);
+        Assert.Contains("100 ч", item.Detail);
+        Assert.Contains("— °C", item.Detail);
+        Assert.DoesNotContain(" 0 °C", item.Detail);
+    }
+
+    [Fact]
     public void Stress_ErrorsAndTemperatureStop_AreCritical()
     {
         var withErrors = new StressResult { Kind = StressKind.Cpu, Errors = 3, AvgCpuClockMhz = 0 };
@@ -157,7 +203,8 @@ public class VerdictTests
         {
             Sensor(SensorKind.Voltage, "+12V", 12.0),
             Sensor(SensorKind.Voltage, "+5V", 5.0),
-            Sensor(SensorKind.Voltage, "+3.3V", 3.3)
+            Sensor(SensorKind.Voltage, "+3.3V", 3.3),
+            Sensor(SensorKind.Temperature, "CPU Package", 45, "Intel Core i7")
         });
         Assert.All(normal.Where(i => i.Area == VerdictService.AreaSensors), i => Assert.Equal(VerdictStatus.Ok, i.Status));
     }
@@ -224,5 +271,69 @@ public class VerdictTests
 
         var crit = new[] { new VerdictItem { Status = VerdictStatus.Warning }, new VerdictItem { Status = VerdictStatus.Critical } };
         Assert.Equal(VerdictStatus.Critical, VerdictService.Aggregate(crit));
+    }
+
+    [Fact]
+    public void Sensors_StoppedFan_WithGarbageNuvotonTemps_IsNotWarned()
+    {
+        // Real home PC: Nuvoton unconnected channels read 108-118 C, Fan #1 = 0 RPM.
+        // That must NOT produce the false "fan 0 RPM at 118 C" warning.
+        var items = Eval(sensors: new[]
+        {
+            Sensor(SensorKind.Temperature, "Temperature #2", 118, "Nuvoton NCT6793D"),
+            Sensor(SensorKind.Temperature, "Temperature #4", 110, "Nuvoton NCT6793D"),
+            Sensor(SensorKind.Fan, "Fan #1", 0, "Nuvoton NCT6793D"),
+            Sensor(SensorKind.Temperature, "Core (Tctl/Tdie)", 51.5, "AMD Ryzen 3 3200GE with Radeon Vega Graphics"),
+            Sensor(SensorKind.Temperature, "GPU Core", 39, "NVIDIA GeForce GTX 1650 SUPER")
+        });
+        Assert.DoesNotContain(items, i => i.Area == VerdictService.AreaSensors && i.Status == VerdictStatus.Warning && i.Title == "Fan #1");
+    }
+
+    [Fact]
+    public void Sensors_MissingCpuTemperature_IsWarned()
+    {
+        var items = Eval(sensors: new[]
+        {
+            Sensor(SensorKind.Voltage, "+12V", 12.0),
+            Sensor(SensorKind.Temperature, "Temperature #1", 43, "Nuvoton NCT6793D")
+        });
+        Assert.Contains(items, i => i.Area == VerdictService.AreaSensors && i.Status == VerdictStatus.Warning && i.Title.Contains("температуры CPU"));
+    }
+
+    [Fact]
+    public void Sensors_UnconnectedPumpFanZero_WithCpuFanSpinning_IsNotWarned()
+    {
+        // MSI B760M: PUMP_FAN1 has nothing connected (always 0 RPM), CPU Fan spins.
+        var items = Eval(sensors: new[]
+        {
+            Sensor(SensorKind.Fan, "Pump Fan", 0, "Nuvoton NCT6687D"),
+            Sensor(SensorKind.Fan, "CPU Fan", 1215, "Nuvoton NCT6687D"),
+            Sensor(SensorKind.Temperature, "CPU Package", 75, "Intel Core i7-14700F")
+        });
+        Assert.DoesNotContain(items, i => i.Area == VerdictService.AreaSensors && i.Status == VerdictStatus.Warning && i.Title == "Pump Fan");
+    }
+
+    [Fact]
+    public void Sensors_AllFansZero_WithHotCpu_IsWarned()
+    {
+        var items = Eval(sensors: new[]
+        {
+            Sensor(SensorKind.Fan, "CPU Fan", 0, "Nuvoton NCT6687D"),
+            Sensor(SensorKind.Temperature, "CPU Package", 75, "Intel Core i7-14700F")
+        });
+        Assert.Contains(items, i => i.Area == VerdictService.AreaSensors && i.Status == VerdictStatus.Warning && i.Title == "CPU Fan");
+    }
+
+    [Fact]
+    public void Sensors_CpuFanZero_WithRunningPump_IsNotWarned()
+    {
+        // AIO liquid cooler: pump runs on PUMP_FAN1, CPU_FAN is empty.
+        var items = Eval(sensors: new[]
+        {
+            Sensor(SensorKind.Fan, "CPU Fan", 0, "Nuvoton NCT6687D"),
+            Sensor(SensorKind.Fan, "Pump Fan", 2100, "Nuvoton NCT6687D"),
+            Sensor(SensorKind.Temperature, "CPU Package", 75, "Intel Core i7-14700F")
+        });
+        Assert.DoesNotContain(items, i => i.Area == VerdictService.AreaSensors && i.Status == VerdictStatus.Warning && i.Title == "CPU Fan");
     }
 }

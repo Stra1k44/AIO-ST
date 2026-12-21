@@ -42,6 +42,19 @@ public class StressSensorSelectionTests
         Max = value
     };
 
+    private static SensorItem Sensor(string hw, string hardwareType, string name, SensorKind kind,
+        double value, string unit) => new()
+    {
+        Hardware = hw,
+        HardwareType = hardwareType,
+        Name = name,
+        Kind = kind,
+        Value = value,
+        Unit = unit,
+        Min = value,
+        Max = value
+    };
+
     private static async Task<StressResult> RunOneSecondCpu(ISensorService sensors)
     {
         var runner = new StressTestRunner(sensors);
@@ -94,5 +107,57 @@ public class StressSensorSelectionTests
 
         Assert.True(result.Samples.Count >= 1);
         Assert.Equal(0, result.Samples[0].CpuTempC);
+    }
+
+    [Fact]
+    public async Task Apu_Ryzen3200U_Reads_CpuSensors_And_Falls_Back_To_D3D_For_GpuLoad()
+    {
+        const string cpuHw = "AMD Ryzen 3 3200U with Radeon Vega Mobile Gfx";
+        const string gpuHw = "AMD Radeon(TM) Vega 3 Graphics";
+
+        var sensors = new FakeSensors(
+            Sensor(cpuHw, "Cpu", "Tctl/Tdie", SensorKind.Temperature, 59, "°C"),
+            Sensor(cpuHw, "Cpu", "CPU Core #1", SensorKind.Temperature, 50, "°C"),
+            Sensor(cpuHw, "Cpu", "CPU Core #2", SensorKind.Temperature, 51, "°C"),
+            Sensor(cpuHw, "Cpu", "CPU Core #3", SensorKind.Temperature, 52, "°C"),
+            Sensor(cpuHw, "Cpu", "CPU Core #4", SensorKind.Temperature, 53, "°C"),
+            Sensor(cpuHw, "Cpu", "CPU Package", SensorKind.Power, 15, "W"),
+            Sensor(cpuHw, "Cpu", "CPU Core #1", SensorKind.Clock, 2945, "MHz"),
+            Sensor(cpuHw, "Cpu", "CPU Total", SensorKind.Load, 99, "%"),
+            Sensor(cpuHw, "Cpu", "GFX", SensorKind.Temperature, 47, "°C"),
+            Sensor(gpuHw, "Gpu", "GPU Core", SensorKind.Load, 0, "%"),
+            Sensor(gpuHw, "Gpu", "D3D 3D", SensorKind.Load, 11, "%"));
+
+        var result = await RunOneSecondCpu(sensors);
+
+        Assert.True(result.Samples.Count >= 1);
+        foreach (var s in result.Samples)
+        {
+            Assert.Equal(59, s.CpuTempC, 3);
+            Assert.Equal(2945, s.CpuClockMhz, 3);
+            Assert.Equal(15, s.CpuPowerW, 3);
+            Assert.Equal(0, s.GpuTempC, 3);
+            Assert.Equal(11, s.GpuLoadPct, 3);
+        }
+        Assert.Equal(59, result.MaxTempC, 3);
+    }
+
+    [Fact]
+    public async Task Apu_Ignores_GFX_And_Reads_CpuTemp_Without_HardwareType()
+    {
+        // Fallback heuristic path: no HardwareType, APU hardware name has both Ryzen and Radeon.
+        var sensors = new FakeSensors(
+            Temp("AMD Ryzen 5 5600X 6-Core Processor", "Tctl/Tdie", 61),
+            Temp("AMD Ryzen 5 5600X 6-Core Processor", "GFX", 45),
+            Temp("AMD Radeon(TM) Vega 3 Graphics", "GPU Core", 40));
+
+        var result = await RunOneSecondCpu(sensors);
+
+        Assert.True(result.Samples.Count >= 1);
+        foreach (var s in result.Samples)
+        {
+            Assert.Equal(61, s.CpuTempC, 3);
+            Assert.Equal(40, s.GpuTempC, 3);
+        }
     }
 }

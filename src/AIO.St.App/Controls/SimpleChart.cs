@@ -249,31 +249,33 @@ public sealed class SimpleChart : FrameworkElement
         return max;
     }
 
-    private static double ComputeUpperBound(IReadOnlyList<ChartSeries> series)
+    private static AxisTicks ComputeVerticalAxis(IReadOnlyList<ChartSeries> series)
     {
-        double best = 0;
         bool hasData = false;
+        bool first = true;
+        bool zeroBased = false;
+        double min = double.MaxValue, max = double.MinValue;
 
         foreach (var s in series)
         {
             if (s?.Values is null || s.Values.Count == 0) continue;
-
-            double max = SeriesMax(s);
-            hasData = true;
-            double bound = ResolveScale(s) switch
+            if (first)
             {
-                ScaleKind.Load => 100.0,
-                ScaleKind.Temperature => Math.Max(100.0, Math.Ceiling(max + 10.0)),
-                ScaleKind.Voltage => NiceCeiling(max * 1.5),
-                ScaleKind.Clock or ScaleKind.Fan or ScaleKind.Power => NiceCeiling(max * 1.25),
-                _ => Math.Max(100.0, NiceCeiling(max * 1.25))
-            };
-            if (bound <= 0 || double.IsNaN(bound) || double.IsInfinity(bound)) bound = 100.0;
-            if (bound > best) best = bound;
+                zeroBased = ResolveScale(s) == ScaleKind.Load;
+                first = false;
+            }
+            foreach (var v in s.Values)
+            {
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                hasData = true;
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
         }
 
         // Empty chart/series keeps the legacy 0..100 scale.
-        return hasData && best > 0 ? best : 100.0;
+        if (!hasData) return ChartAxis.ComputeZeroBased();
+        return zeroBased ? ChartAxis.ComputeZeroBased() : ChartAxis.ComputeAuto(min, max);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -302,17 +304,21 @@ public sealed class SimpleChart : FrameworkElement
 
         bool hasData = _series.Any(s => s.Values.Count > 1);
         bool mixed = MixedScales(_series);
-        double maxVal;
+        double yMin = 0, yMax = 1, ySpan = 1;
+        AxisTicks? axis = null;
         if (mixed)
         {
             foreach (var s in _series) s.Scale = SeriesScale(s);
-            maxVal = 1.0;
+            VerticalMax = 1.0;
         }
         else
         {
-            maxVal = ComputeUpperBound(_series);
+            axis = ComputeVerticalAxis(_series);
+            yMin = axis.Value.Min;
+            yMax = axis.Value.Max;
+            ySpan = yMax > yMin ? yMax - yMin : 1.0;
+            VerticalMax = yMax;
         }
-        VerticalMax = maxVal;
 
         // legend (top, wraps to a second row if needed); "Name value unit"
         var legend = new List<(FormattedText Text, double X, double Y, Color Color)>();
@@ -348,18 +354,31 @@ public sealed class SimpleChart : FrameworkElement
 
         // horizontal grid + y labels
         var gridPen = new Pen(gridBrush, 1);
-        string labelFormat = maxVal <= 20 ? "0.##" : "0";
-        for (int i = 0; i <= 4; i++)
+        if (mixed)
         {
-            double y = plot.Top + plot.Height * i / 4.0;
-            dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
-            double val = maxVal * (4 - i) / 4.0;
-            string txt = mixed
-                ? (val * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%"
-                : val.ToString(labelFormat, CultureInfo.InvariantCulture);
-            var ft = new FormattedText(
-                txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, textBrush, ppd);
-            dc.DrawText(ft, new Point(plot.Left - ft.Width - 6, y - ft.Height / 2));
+            for (int i = 0; i <= 4; i++)
+            {
+                double y = plot.Top + plot.Height * i / 4.0;
+                dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
+                string txt = ((4 - i) * 25.0).ToString("0", CultureInfo.InvariantCulture) + "%";
+                var ft = new FormattedText(
+                    txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, textBrush, ppd);
+                dc.DrawText(ft, new Point(plot.Left - ft.Width - 6, y - ft.Height / 2));
+            }
+        }
+        else if (axis is { } a)
+        {
+            foreach (double tick in a.Ticks)
+            {
+                double f = (tick - yMin) / ySpan;
+                if (f < -1e-9 || f > 1.0 + 1e-9) continue;
+                double y = plot.Bottom - plot.Height * Math.Clamp(f, 0, 1);
+                dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
+                string txt = ChartAxis.FormatTick(tick, a.Step);
+                var ft = new FormattedText(
+                    txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 10, textBrush, ppd);
+                dc.DrawText(ft, new Point(plot.Left - ft.Width - 6, y - ft.Height / 2));
+            }
         }
 
         // vertical border lines
@@ -411,23 +430,47 @@ public sealed class SimpleChart : FrameworkElement
         if (end <= start) end = Math.Min(_count, start + 1);
         double span = Math.Max(1, end - start - 1);
 
-        // X axis: time labels (from series times when present, otherwise synthesised "now - N")
+        // X axis: real-time positions when timestamps are present, otherwise index-based.
+        var times = _series.Select(s => s.Times).FirstOrDefault(t => t is not null && t.Count > 1);
+        bool timeMode = false;
+        DateTime t0 = default, tEnd = default;
+        if (times is not null && start >= 0 && end - 1 < times.Count)
         {
-            var times = _series.Select(s => s.Times).FirstOrDefault(t => t is not null && t.Count > 0);
+            t0 = times[start];
+            tEnd = times[end - 1];
+            timeMode = tEnd > t0;
+        }
+        bool withDate = timeMode && times is not null &&
+                        ChartAxis.NeedsDate(times[0], times[times.Count - 1]);
+        {
             var now = DateTime.Now;
             int labels = plot.Width < 260 ? 3 : 4;
-            for (int k = 0; k < labels; k++)
+            if (timeMode)
             {
-                int idx = start + (int)Math.Round(k * (end - 1 - start) / (double)(labels - 1));
-                if (idx < 0) idx = 0;
-                DateTime t = times is not null && idx < times.Count
-                    ? times[idx]
-                    : now.AddSeconds(idx - (_count - 1));
-                var ft = new FormattedText(t.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 9, textBrush, ppd);
-                double x = plot.Left + plot.Width * (idx - start) / span;
-                x = Math.Clamp(x - ft.Width / 2, plot.Left - 2, plot.Right - ft.Width + 2);
-                dc.DrawText(ft, new Point(x, plot.Bottom + 2));
+                foreach (var tickTime in ChartAxis.TimeTicks(t0, tEnd, labels))
+                {
+                    var ft = new FormattedText(ChartAxis.FormatTime(tickTime, withDate),
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 9, textBrush, ppd);
+                    double x = plot.Left + plot.Width * ChartAxis.MapTime(tickTime, t0, tEnd);
+                    x = Math.Clamp(x - ft.Width / 2, plot.Left - 2, plot.Right - ft.Width + 2);
+                    dc.DrawText(ft, new Point(x, plot.Bottom + 2));
+                }
+            }
+            else
+            {
+                for (int k = 0; k < labels; k++)
+                {
+                    int idx = start + (int)Math.Round(k * (end - 1 - start) / (double)(labels - 1));
+                    if (idx < 0) idx = 0;
+                    DateTime t = times is not null && idx < times.Count
+                        ? times[idx]
+                        : now.AddSeconds(idx - (_count - 1));
+                    var ft = new FormattedText(ChartAxis.FormatTime(t, withDate),
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 9, textBrush, ppd);
+                    double x = plot.Left + plot.Width * (idx - start) / span;
+                    x = Math.Clamp(x - ft.Width / 2, plot.Left - 2, plot.Right - ft.Width + 2);
+                    dc.DrawText(ft, new Point(x, plot.Bottom + 2));
+                }
             }
         }
 
@@ -440,7 +483,9 @@ public sealed class SimpleChart : FrameworkElement
             int sStart = Math.Min(start, sEnd);
             if (sEnd - sStart < 2) continue;
 
-            double denom = mixed ? (s.Scale > 0 ? s.Scale : 1.0) : maxVal;
+            bool seriesTimes = timeMode && s.Times is not null && s.Times.Count >= sEnd;
+            double denom = mixed ? (s.Scale > 0 ? s.Scale : 1.0) : ySpan;
+            double yBase = mixed ? 0.0 : yMin;
 
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
@@ -450,8 +495,10 @@ public sealed class SimpleChart : FrameworkElement
                 {
                     double v = vals[i];
                     if (double.IsNaN(v) || double.IsInfinity(v)) v = 0;
-                    double x = plot.Left + plot.Width * (i - start) / span;
-                    double y = plot.Bottom - plot.Height * Math.Clamp(v / denom, 0, 1);
+                    double x = seriesTimes
+                        ? plot.Left + plot.Width * ChartAxis.MapTime(s.Times![i], t0, tEnd)
+                        : plot.Left + plot.Width * (i - start) / span;
+                    double y = plot.Bottom - plot.Height * Math.Clamp((v - yBase) / denom, 0, 1);
                     var p = new Point(x, y);
                     if (!started)
                     {

@@ -8,7 +8,7 @@ public partial class BenchmarkView : UserControl
 {
     private static readonly string[] HeaderKeys =
     {
-        "bench_name", "bench_score", "bench_unit", "bench_details"
+        "bench_name", "bench_score", "bench_unit", "bench_ref", "bench_details"
     };
 
     public BenchmarkView()

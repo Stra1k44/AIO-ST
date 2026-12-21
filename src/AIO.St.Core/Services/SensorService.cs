@@ -193,11 +193,13 @@ public sealed class SensorService : ISensorService
         if (!IsPlausible(kind.Value, v)) return null;
 
         string hardwareName = fallbackHardware;
+        string hardwareType = "";
         try
         {
             var hw = sensor.Hardware;
             if (hw != null)
             {
+                hardwareType = MapHardwareType(hw.HardwareType);
                 var n = hw.Name;
                 if (!string.IsNullOrWhiteSpace(n)) hardwareName = n;
             }
@@ -228,6 +230,7 @@ public sealed class SensorService : ISensorService
         return new SensorItem
         {
             Hardware = hardwareName,
+            HardwareType = hardwareType,
             Kind = kind.Value,
             Name = name,
             Value = value,
@@ -341,11 +344,27 @@ public sealed class SensorService : ISensorService
         }
     }
 
+    private static string MapHardwareType(LibreHardwareMonitor.Hardware.HardwareType type)
+    {
+        switch (type)
+        {
+            case LibreHardwareMonitor.Hardware.HardwareType.Cpu: return "Cpu";
+            case LibreHardwareMonitor.Hardware.HardwareType.GpuNvidia:
+            case LibreHardwareMonitor.Hardware.HardwareType.GpuAmd:
+            case LibreHardwareMonitor.Hardware.HardwareType.GpuIntel: return "Gpu";
+            case LibreHardwareMonitor.Hardware.HardwareType.Memory: return "Memory";
+            case LibreHardwareMonitor.Hardware.HardwareType.Motherboard: return "Mainboard";
+            case LibreHardwareMonitor.Hardware.HardwareType.Storage: return "Storage";
+            default: return type.ToString();
+        }
+    }
+
     private static SensorItem Clone(SensorItem s)
     {
         return new SensorItem
         {
             Hardware = s.Hardware,
+            HardwareType = s.HardwareType,
             Kind = s.Kind,
             Name = s.Name,
             Value = s.Value,

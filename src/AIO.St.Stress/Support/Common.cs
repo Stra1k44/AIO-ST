@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Management;
 using AIO.St.Stress.Models;
 
+#pragma warning disable CA1416 // WMI is Windows-only by design
+
 namespace AIO.St.Stress.Support;
 
 internal sealed class ActionProgress<T> : IProgress<T>

@@ -6,6 +6,8 @@ namespace AIO.St.Core.Models;
 public sealed class SensorItem
 {
     public string Hardware = "";   // "CPU Package", "GPU Core", "Motherboard"
+    /// <summary>Hardware type from LibreHardwareMonitor: "Cpu", "Gpu", "Memory", "Mainboard", "Storage"...</summary>
+    public string HardwareType { get; set; } = "";
     public SensorKind Kind { get; set; }
     public string Name { get; set; } = "";
     public double Value { get; set; }

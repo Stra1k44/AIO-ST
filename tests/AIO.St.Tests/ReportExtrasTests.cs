@@ -40,6 +40,7 @@ public class ReportExtrasTests
         var md = new AiReportBuilder().BuildMarkdown(Data());
         Assert.Contains("## Вердикт", md);
         Assert.Contains("## Датчики", md);
+        Assert.Contains("AIO-ST v1.0.0", md);
     }
 
     [Fact]
@@ -48,5 +49,6 @@ public class ReportExtrasTests
         var json = new AiReportBuilder().BuildJson(Data());
         Assert.Contains("verdictDetails", json);
         Assert.Contains("sensors", json);
+        Assert.Contains("\"kind\":\"Temperature\"", json);
     }
 }

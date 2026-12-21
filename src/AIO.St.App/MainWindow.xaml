@@ -102,6 +102,20 @@
                             </Style>
                         </Button.Style>
                     </Button>
+                    <Button Content="{Binding [nav_widget], Source={x:Static loc:Loc.Instance}}"
+                            Command="{Binding NavigateCommand}" CommandParameter="Widget">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Widget">
+                                        <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Button Content="{Binding [nav_settings], Source={x:Static loc:Loc.Instance}}"
                             Command="{Binding NavigateCommand}" CommandParameter="Settings">
                         <Button.Style>

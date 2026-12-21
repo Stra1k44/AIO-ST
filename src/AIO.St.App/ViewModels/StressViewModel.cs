@@ -971,6 +971,12 @@ public partial class StressViewModel : ObservableObject
                 DataSet = (SelectedDataSet?.DataSet ?? StressDataSet.Large).ToString(),
                 DurationSec = sec,
             };
+            if (SelectedScenario?.IsBuiltIn == true)
+            {
+                // A built-in preset is a template: never append to it - "+ step" starts a new
+                // user scenario with the current settings as its first step.
+                _draftScenario = new Scenario { Name = LocOr("scenario_custom_name", "Мой сценарий") };
+            }
             _draftScenario.Steps.Add(step);
             RefreshScenarioSteps();
             Status = string.Format(LocOr("stress_scenario_step_added_fmt", "Шаг добавлен: {0} — {1} с"), KindLabel(step.Kind), sec);
@@ -1678,17 +1684,9 @@ public partial class StressViewModel : ObservableObject
                 double val = s.Value;
                 if (double.IsNaN(val) || double.IsInfinity(val)) continue;
 
-                bool isGpu = hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
-                bool isMem = hw.Contains("Memory", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("RAM", StringComparison.OrdinalIgnoreCase);
-                bool isCpu = !isGpu && (hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                             || name.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
+                bool isGpu = SensorClassifier.IsGpu(s);
+                bool isMem = SensorClassifier.IsMemory(s);
+                bool isCpu = SensorClassifier.IsCpu(s);
 
                 switch (s.Kind)
                 {
@@ -1781,7 +1779,9 @@ public partial class StressViewModel : ObservableObject
             r.CpuClock = cpuClockPref ?? cpuClockFallback;
             r.CpuPower = cpuPowerPref ?? cpuPowerFallback;
             r.GpuTemp = gpuTemp;
-            r.GpuLoad = gpuLoadPref ?? gpuLoadFallback;
+            r.GpuLoad = gpuLoadPref.HasValue && gpuLoadPref.Value > 0
+                ? gpuLoadPref
+                : (gpuLoadFallback ?? gpuLoadPref);
             r.GpuPower = gpuPower;
             r.GpuClock = gpuClock;
             r.FanCpu = fanCpu;

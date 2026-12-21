@@ -79,6 +79,7 @@ public partial class MainViewModel : ObservableObject
                 "Benchmark" => new BenchmarkViewModel(),
                 "Monitoring" => new MonitoringViewModel(_sensors),
                 "Report" => new ReportViewModel(_hardware, _smart, _events, _report, _sensors),
+                "Widget" => new SettingsViewModel(_localizer),
                 "Settings" => new SettingsViewModel(_localizer),
                 _ => _views["Dashboard"]
             };
@@ -89,10 +90,11 @@ public partial class MainViewModel : ObservableObject
 
         CurrentContent = vm;
 
-        // Dashboard reads AppState (stress / benchmark results) — refresh it on every visit.
+        // Dashboard reads AppState (stress / benchmark results) — refresh the verdict on every visit.
+        // After the first load this is a cheap re-evaluation (no WMI reload, no "Загрузка..." flicker).
         if (vm is DashboardViewModel dash)
         {
-            try { dash.RefreshCommand.Execute(null); } catch { }
+            try { _ = dash.RefreshOnVisitAsync(); } catch { }
         }
     }
 }

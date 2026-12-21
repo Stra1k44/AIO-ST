@@ -34,4 +34,7 @@ public sealed class BatteryInfo
 
     /// <summary>Win32_Battery.DesignVoltage converted from mV to V.</summary>
     public double? Voltage { get; set; }
+
+    /// <summary>Battery cycle count (BATTERY_INFORMATION.CycleCount / battery report); 0 = not reported.</summary>
+    public int CycleCount { get; set; }
 }

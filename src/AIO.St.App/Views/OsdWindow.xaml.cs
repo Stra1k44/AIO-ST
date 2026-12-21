@@ -273,15 +273,14 @@ public partial class OsdWindow : Window
     }
 
     /// <summary>
-    /// Picks max CPU/GPU temperatures and loads. Sensor classification matches
-    /// AlertsService: GPU hardware (GPU/NVIDIA/Radeon/GeForce/Graphics) wins over
-    /// CPU hardware (CPU/Processor/Core/Ryzen, or sensor name starting with CPU).
+    /// Picks max CPU/GPU temperatures and loads. Classification is shared via
+    /// <see cref="SensorClassifier"/> (hardware type first, then name heuristic).
     /// The sensor service is owned by the main window and is not disposed here.
     /// </summary>
     internal static (double? CpuTemp, double? CpuLoad, double? GpuTemp, double? GpuLoad) ReadSensors(
         IReadOnlyList<SensorItem>? items)
     {
-        double? cpuT = null, cpuL = null, gpuT = null, gpuL = null;
+        double? cpuT = null, cpuL = null, gpuT = null, gpuL = null, gpuLFallback = null;
         if (items is null) return (null, null, null, null);
 
         foreach (var s in items)
@@ -293,25 +292,16 @@ public partial class OsdWindow : Window
             if (s.Kind == SensorKind.Temperature && val <= 0) continue;
             if (s.Kind == SensorKind.Load && (val < 0 || val > 100.5)) continue;
 
-            string hw = s.Hardware ?? string.Empty;
             string name = s.Name ?? string.Empty;
 
-            bool isGpu = hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
-
-            bool isCpu = !isGpu && (hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase)
-                                    || name.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
+            bool isGpu = SensorClassifier.IsGpu(s);
+            bool isCpu = SensorClassifier.IsCpu(s);
 
             if (isGpu)
             {
                 if (s.Kind == SensorKind.Temperature) gpuT = Max(gpuT, val);
-                else gpuL = Max(gpuL, val);
+                else if (name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase)) gpuL = Max(gpuL, val);
+                else if (name.Contains("D3D 3D", StringComparison.OrdinalIgnoreCase)) gpuLFallback = Max(gpuLFallback, val);
             }
             else if (isCpu)
             {
@@ -320,7 +310,8 @@ public partial class OsdWindow : Window
             }
         }
 
-        return (cpuT, cpuL, gpuT, gpuL);
+        double? gpuLoad = gpuL.HasValue && gpuL.Value > 0 ? gpuL : (gpuLFallback ?? gpuL);
+        return (cpuT, cpuL, gpuT, gpuLoad);
     }
 
     private static double Max(double? current, double value) =>

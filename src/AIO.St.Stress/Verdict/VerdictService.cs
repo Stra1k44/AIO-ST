@@ -1,4 +1,6 @@
+using System.Linq;
 using AIO.St.Core.Models;
+using AIO.St.Core.Services;
 using AIO.St.Stress.Models;
 
 namespace AIO.St.Stress;
@@ -107,7 +109,7 @@ public sealed class VerdictService : IVerdictService
                 issues.Add($"температура {d.TemperatureC} °C");
             }
 
-            bool countersZero = d.Wear == 0 && d.PowerOnHours == 0 && d.TemperatureC == 0;
+            bool countersZero = d.CountersUnavailable;
             if (countersZero)
             {
                 if (status == VerdictStatus.Ok)
@@ -121,8 +123,12 @@ public sealed class VerdictService : IVerdictService
 
             if (status == VerdictStatus.Ok)
             {
+                // Missing counters are reported as "—" instead of the -1/0 sentinels:
+                // Kingston NVMe omits PowerOnHours (-1), Samsung SATA omits temperature (0).
+                var hours = d.PowerOnHours > 0 ? $"{d.PowerOnHours} ч" : "— ч";
+                var temp = d.TemperatureC > 0 ? $"{d.TemperatureC} °C" : "— °C";
                 items.Add(Make(AreaSmart, status, model,
-                    $"OK: состояние OK, износ {d.Wear}%, {d.PowerOnHours} ч, {d.TemperatureC} °C"));
+                    $"OK: состояние OK, износ {d.Wear}%, {hours}, {temp}"));
             }
             else
             {
@@ -259,8 +265,7 @@ public sealed class VerdictService : IVerdictService
         foreach (var s in sensors)
         {
             if (s is null || s.Kind != SensorKind.Temperature) continue;
-            bool isGpu = (s.Hardware ?? "").IndexOf("GPU", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         (s.Name ?? "").IndexOf("GPU", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isGpu = SensorClassifier.IsGpu(s);
             if (isGpu && s.Value >= 85)
             {
                 issueCount++;
@@ -268,21 +273,36 @@ public sealed class VerdictService : IVerdictService
             }
         }
 
-        // Fan at 0 RPM while something is hotter than 70 C
-        bool hasZeroFan = false;
-        string fanName = "Вентилятор";
+        // Fan at 0 RPM while the CPU/GPU is hot. Many boards have unconnected channels
+        // (MSI "Pump Fan", Nuvoton "Fan #N") that always read 0 - warn only when no fan is
+        // spinning at all, or when the CPU fan is stopped and no pump (AIO) is running.
+        var zeroFans = new List<string>();
+        bool anyFanSpinning = false, cpuFanZero = false, pumpSpinning = false;
         foreach (var s in sensors)
         {
             if (s is null || s.Kind != SensorKind.Fan) continue;
-            if (s.Value <= 0)
+            var nm = (s.Name ?? string.Empty).Trim();
+            if (nm.Length == 0) nm = "Вентилятор";
+            bool isPump = nm.IndexOf("Pump", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isCpu = nm.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (s.Value > 0)
             {
-                hasZeroFan = true;
-                fanName = string.IsNullOrWhiteSpace(s.Name) ? fanName : s.Name;
-                break;
+                anyFanSpinning = true;
+                if (isPump) pumpSpinning = true;
+            }
+            else
+            {
+                zeroFans.Add(nm);
+                if (isCpu) cpuFanZero = true;
             }
         }
-        if (hasZeroFan)
+        string? warnFan = null;
+        if (zeroFans.Count > 0 && !anyFanSpinning) warnFan = zeroFans[0];
+        else if (cpuFanZero && !pumpSpinning)
+            warnFan = zeroFans.FirstOrDefault(n => n.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0);
+        if (warnFan != null)
         {
+            string fanName = warnFan;
             double maxTemp = 0;
             foreach (var s in sensors)
             {
@@ -290,6 +310,11 @@ public sealed class VerdictService : IVerdictService
                 var nm = s.Name ?? string.Empty;
                 if (nm.Contains("Distance", StringComparison.OrdinalIgnoreCase)
                     || nm.Contains("TjMax", StringComparison.OrdinalIgnoreCase)) continue; // headroom, not a temperature
+                // Only CPU/GPU temperatures are meaningful for the fan check. Unconnected
+                // motherboard channels (Nuvoton "Temperature #N") often read 100+ C garbage,
+                // which produced a false "fan 0 RPM at 118 C" warning.
+                if (!SensorClassifier.IsCpu(s) && !SensorClassifier.IsGpu(s)) continue;
+                if (s.Value <= 0 || s.Value > 115) continue; // implausible value - ignore
                 if (s.Value > maxTemp) maxTemp = s.Value;
             }
             if (maxTemp > 70)
@@ -297,6 +322,22 @@ public sealed class VerdictService : IVerdictService
                 issueCount++;
                 items.Add(Make(AreaSensors, VerdictStatus.Warning, fanName, $"вентилятор 0 RPM при температуре {maxTemp:0} °C (порог 70 °C)"));
             }
+        }
+
+        // CPU temperature sensor missing (e.g. LHM cannot read it): the "OK" verdict above
+        // would hide the problem, so say it explicitly with a hint how to fix it.
+        bool hasCpuTemp = false;
+        foreach (var s in sensors)
+        {
+            if (s is null || s.Kind != SensorKind.Temperature) continue;
+            if (!SensorClassifier.IsCpu(s)) continue;
+            if (s.Value > 0 && s.Value <= 115) { hasCpuTemp = true; break; }
+        }
+        if (!hasCpuTemp)
+        {
+            issueCount++;
+            items.Add(Make(AreaSensors, VerdictStatus.Warning, "Датчик температуры CPU",
+                "не найден - проверьте права администратора, драйвер LHM (PawnIO/WinRing0) и датчики в разделе «Мониторинг»"));
         }
 
         if (issueCount == 0)

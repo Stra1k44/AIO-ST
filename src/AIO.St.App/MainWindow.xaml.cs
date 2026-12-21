@@ -163,6 +163,17 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    /// <summary>Gear button on the desktop widget: open the dedicated Widget page.</summary>
+    public void ShowWidgetPage()
+    {
+        try
+        {
+            ShowFromTray();
+            _viewModel.NavigateCommand.Execute("Widget");
+        }
+        catch { }
+    }
+
     // ---------------------------------------------------------------- native tray menu & window theme
 
     private const uint TPM_RETURNCMD = 0x0100;

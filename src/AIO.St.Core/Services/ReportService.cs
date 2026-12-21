@@ -258,6 +258,7 @@ footer{margin-top:26px;text-align:center;color:#5d6675;font-size:11px}
         Row(sb, "Статус", b.Status);
         Row(sb, "Проектная ёмкость", FormatCapacity(b.DesignCapacity));
         Row(sb, "Полная ёмкость", FormatCapacity(b.FullChargeCapacity));
+        AddIfPresent(sb, "Циклы заряда", b.CycleCount > 0 ? b.CycleCount.ToString(Inv) : "");
         Row(sb, "Напряжение", b.Voltage.HasValue ? FormatNumber(b.Voltage.Value) + " В" : "");
         sb.Append("</table>\n</section>\n");
     }

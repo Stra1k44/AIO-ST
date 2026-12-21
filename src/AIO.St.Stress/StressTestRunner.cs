@@ -299,27 +299,18 @@ public sealed class StressTestRunner
 
         double cpuLoad = 0, cpuLoadFallback = 0, cpuTemp = 0, cpuTempFallback = 0;
         double cpuClock = 0, cpuClockFallback = 0, cpuPower = 0, cpuPowerFallback = 0;
-        double gpuLoad = 0, gpuTemp = 0, ramLoad = 0;
+        double gpuLoad = 0, gpuLoadFallback = 0, gpuTemp = 0, ramLoad = 0;
 
         if (items != null)
         {
             foreach (var s in items)
             {
                 if (s == null) continue;
-                string hw = s.Hardware ?? "";
                 string name = s.Name ?? "";
 
-                bool isGpu = hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
-                bool isCpu = hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                             || (hw.Contains("Core", StringComparison.OrdinalIgnoreCase) && !isGpu
-                                 && !hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase));
-                bool isMem = hw.Contains("Memory", StringComparison.OrdinalIgnoreCase)
-                             || hw.Contains("RAM", StringComparison.OrdinalIgnoreCase);
+                bool isGpu = SensorClassifier.IsGpu(s);
+                bool isCpu = SensorClassifier.IsCpu(s);
+                bool isMem = SensorClassifier.IsMemory(s);
                 double val = s.Value;
                 if (double.IsNaN(val) || double.IsInfinity(val)) continue;
 
@@ -353,7 +344,18 @@ public sealed class StressTestRunner
                             }
                             else if (val > cpuLoadFallback) cpuLoadFallback = val;
                         }
-                        if (isGpu && val > gpuLoad) gpuLoad = val;
+                        if (isGpu)
+                        {
+                            // GPU Core is the real load; D3D 3D is the fallback when GPU Core is 0/absent.
+                            if (name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (val > gpuLoad) gpuLoad = val;
+                            }
+                            else if (name.Contains("D3D 3D", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (val > gpuLoadFallback) gpuLoadFallback = val;
+                            }
+                        }
                         if (isMem && !isCpu && !isGpu && val > ramLoad) ramLoad = val;
                         break;
                     case SensorKind.Clock:
@@ -384,7 +386,7 @@ public sealed class StressTestRunner
         v.CpuTemp = cpuTemp > 0 ? cpuTemp : cpuTempFallback;
         v.CpuClock = cpuClock > 0 ? cpuClock : cpuClockFallback;
         v.CpuPower = cpuPower > 0 ? cpuPower : cpuPowerFallback;
-        v.GpuLoad = gpuLoad;
+        v.GpuLoad = gpuLoad > 0 ? gpuLoad : gpuLoadFallback;
         v.GpuTemp = gpuTemp;
         v.RamPct = ramLoad > 0 ? ramLoad : MemoryStatus.UsedPct();
         return v;

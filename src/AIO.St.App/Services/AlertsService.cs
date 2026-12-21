@@ -138,8 +138,8 @@ public sealed class AlertsService : IDisposable
 
     /// <summary>
     /// Picks the maximum CPU temperature and the maximum GPU temperature from a sensor list.
-    /// Classification matches the stress dashboard: GPU hardware (GPU/NVIDIA/Radeon/GeForce/
-    /// Graphics) wins over CPU hardware (CPU/Processor/Core/Ryzen, or sensor name starting with CPU).
+    /// Classification is shared via <see cref="SensorClassifier"/> (hardware type first,
+    /// then name heuristic; APU CPU names are CPU, not GPU).
     /// </summary>
     internal static (double? Cpu, double? Gpu) ReadTemperatures(IReadOnlyList<SensorItem>? items)
     {
@@ -152,20 +152,10 @@ public sealed class AlertsService : IDisposable
             double val = s.Value;
             if (double.IsNaN(val) || double.IsInfinity(val) || val <= 0) continue;
 
-            string hw = s.Hardware ?? string.Empty;
             string name = s.Name ?? string.Empty;
 
-            bool isGpu = hw.Contains("GPU", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("GeForce", StringComparison.OrdinalIgnoreCase)
-                         || hw.Contains("Graphics", StringComparison.OrdinalIgnoreCase);
-
-            bool isCpu = !isGpu && (hw.Contains("CPU", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Processor", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Core", StringComparison.OrdinalIgnoreCase)
-                                    || hw.Contains("Ryzen", StringComparison.OrdinalIgnoreCase)
-                                    || name.StartsWith("CPU", StringComparison.OrdinalIgnoreCase));
+            bool isGpu = SensorClassifier.IsGpu(s);
+            bool isCpu = SensorClassifier.IsCpu(s);
 
             if (isGpu)
             {

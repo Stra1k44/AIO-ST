@@ -54,7 +54,7 @@ public class SmartServiceCimTests
             ["WriteErrorsTotal"] = null
         };
 
-        var info = SmartService.Build(Disk(), counter, "0");
+        var info = SmartService.Build(Disk(), counter, diskNumber: null);
 
         Assert.Equal(0, info.TemperatureC);
         Assert.Equal(0, info.Wear);

@@ -75,24 +75,34 @@ public partial class WidgetColorOption : ObservableObject
     public override string ToString() => Title;
 }
 
-/// <summary>One sensor row in the widget sensor picker (checkbox).</summary>
+/// <summary>One sensor entry in the widget sensor picker (combo item or selected chip).</summary>
 public partial class WidgetSensorOption : ObservableObject
 {
     public string Id { get; }
+    /// <summary>Full label like the monitoring table: "Hardware · Name (unit)".</summary>
     public string Label { get; }
-    [ObservableProperty] private bool _isSelected;
+    /// <summary>Short name shown on the selected-sensor chip (and in the combo).</summary>
+    public string ShortLabel { get; }
 
-    public event Action<WidgetSensorOption>? Changed;
-
-    public WidgetSensorOption(string id, string label)
+    public WidgetSensorOption(string id, string label, string? shortLabel = null)
     {
         Id = id;
         Label = label;
+        ShortLabel = string.IsNullOrWhiteSpace(shortLabel) ? label : shortLabel!;
     }
 
-    partial void OnIsSelectedChanged(bool value) => Changed?.Invoke(this);
-
     public override string ToString() => Label;
+}
+
+/// <summary>One slot in the widget sensor list (a ComboBox + ✕); may stay empty until a sensor is picked.</summary>
+public partial class WidgetSensorSlot : ObservableObject
+{
+    [ObservableProperty] private WidgetSensorOption? _selectedSensor;
+
+    /// <summary>Raised after the slot selection changed (the view model persists the widget selection).</summary>
+    public event Action<WidgetSensorSlot>? SelectionChanged;
+
+    partial void OnSelectedSensorChanged(WidgetSensorOption? value) => SelectionChanged?.Invoke(this);
 }
 
 public partial class SettingsViewModel : ObservableObject
@@ -125,6 +135,33 @@ public partial class SettingsViewModel : ObservableObject
     public string WebDashInternetHint => Tr("settings_webdash_internet_hint",
         "Из интернета: пробросьте порт 8099 на роутере (или используйте VPN).",
         "From the internet: forward port 8099 on your router (or use a VPN).");
+    public string WebDashAddressLabel => Tr("settings_webdash_address", "Адрес ПК в локальной сети", "PC address on the LAN");
+    public string WebDashTroubleshootHint => Tr("settings_webdash_troubleshoot",
+        "Если с телефона не открывается: проверьте брандмауэр Windows (входящий TCP 8099) и что телефон в той же Wi-Fi сети; на роутере отключите изоляцию клиентов.",
+        "If the phone cannot open it: check Windows Firewall (inbound TCP 8099) and that the phone is on the same Wi-Fi network; disable client isolation on the router.");
+    public string WebDashFirewallHint
+    {
+        get
+        {
+            if (!WebDashboardHost.IsAdministrator)
+                return Tr("settings_webdash_firewall_user",
+                    "Запуск без прав администратора: правило брандмауэра Windows для TCP 8099 не добавляется автоматически — запустите AIO-ST от администратора или разрешите входящий TCP 8099 вручную.",
+                    "Not running as administrator: the Windows Firewall rule for TCP 8099 is not added automatically — start AIO-ST as administrator or allow inbound TCP 8099 manually.");
+            if (WebDashboardHost.FirewallRuleAdded)
+                return Tr("settings_webdash_firewall_admin",
+                    "Брандмауэр Windows: входящее правило «AIO-ST Web Dashboard» для TCP 8099 добавлено автоматически.",
+                    "Windows Firewall: the inbound rule \"AIO-ST Web Dashboard\" for TCP 8099 was added automatically.");
+            return Tr("settings_webdash_firewall_failed",
+                "Брандмауэр Windows: не удалось добавить правило для TCP 8099 — разрешите входящий TCP 8099 вручную.",
+                "Windows Firewall: could not add the rule for TCP 8099 — allow inbound TCP 8099 manually.");
+        }
+    }
+
+    /// <summary>All usable LAN addresses of this PC (virtual adapters filtered out), best first.</summary>
+    public ObservableCollection<string> WebDashAddresses { get; } = new();
+
+    [ObservableProperty] private string _selectedWebDashAddress = string.Empty;
+    [ObservableProperty] private bool _webDashHasMultipleAddresses;
 
     [ObservableProperty] private LanguageOption? _selectedLanguage;
     [ObservableProperty] private int _selectedPollInterval;
@@ -142,24 +179,35 @@ public partial class SettingsViewModel : ObservableObject
 
     // ---- Desktop widget card ----
     public ObservableCollection<WidgetColorOption> WidgetColors { get; } = new();
-    public ObservableCollection<WidgetSensorOption> WidgetSensorOptions { get; } = new();
+    /// <summary>Sensor slots shown in the widget card (1..12, may include empty slots), in display order.</summary>
+    public ObservableCollection<WidgetSensorSlot> WidgetSensorSlots { get; } = new();
+    /// <summary>All sensors offered by every slot ComboBox (stable catalog order).</summary>
+    public ObservableCollection<WidgetSensorOption> AllWidgetSensors { get; } = new();
 
+    [ObservableProperty] private string _widgetStatus = string.Empty;
     [ObservableProperty] private WidgetSizeOption? _selectedWidgetSize;
     [ObservableProperty] private WidgetColorOption? _selectedWidgetColor;
     [ObservableProperty] private double _widgetOpacity = AppSettings.DefaultWidgetOpacity;
     private bool _widgetSensorsLoading;
 
+    public bool CanAddWidgetSensor => WidgetSensorSlots.Count < WidgetSensors.MaxItems;
+
     public string WidgetTitle => Tr("settings_widget_title", "Виджет", "Widget");
     public string WidgetMetricsLabel => Tr("settings_widget_metrics", "Показывать", "Show");
     public string WidgetSensorsLabel => Tr("settings_widget_sensors", "Датчики", "Sensors");
+    public string WidgetAddSensorLabel => Tr("settings_widget_add_sensor", "Добавить датчик…", "Add sensor…");
+    public string WidgetAddSensorButtonText => Tr("settings_widget_add_sensor_btn", "+ Датчик", "+ Sensor");
+    public string WidgetChipRemoveText => Tr("settings_widget_sensor_chip_x", "✕", "✕");
+    public string WidgetRemoveSensorTooltip => Tr("settings_widget_sensor_remove", "Убрать датчик", "Remove sensor");
     public string WidgetSizeLabel => Tr("settings_widget_size", "Размер", "Size");
     public string WidgetOpacityLabel => Tr("settings_widget_opacity", "Прозрачность фона, %", "Background opacity, %");
     public string WidgetColorLabel => Tr("settings_widget_color", "Цвет цифр", "Value color");
     public string WidgetSelectedCountText => string.Format(
         CultureInfo.CurrentCulture,
         Tr("settings_widget_selected", "Выбрано {0}/{1}", "Selected {0}/{1}"),
-        WidgetSensorOptions.Count(o => o.IsSelected),
+        WidgetSensorSlots.Count(s => s.SelectedSensor is not null),
         WidgetSensors.MaxItems);
+    public string WidgetLimitTooltip => string.Format(CultureInfo.CurrentCulture, WidgetLimitText, WidgetSensors.MaxItems);
     public string WidgetToggleText => WidgetHost.IsVisible
         ? Tr("settings_widget_toggle_hide", "Скрыть виджет", "Hide widget")
         : Tr("settings_widget_toggle_show", "Показать виджет", "Show widget");
@@ -212,6 +260,7 @@ public partial class SettingsViewModel : ObservableObject
         };
         InitWidgetColors();
         InitWidgetSettings();
+        InitWidgetSlots();
         try { WidgetHost.VisibilityChanged += OnWidgetVisibilityChanged; } catch { }
         _initialized = true;
         _ = LoadWidgetSensorsAsync();
@@ -259,7 +308,27 @@ public partial class SettingsViewModel : ObservableObject
         finally { _syncingWidget = false; }
     }
 
-    /// <summary>Refreshes sensors and rebuilds the widget sensor checkbox list (async, never throws).</summary>
+    /// <summary>Builds the initial sensor slots from the stored selection (before the live sensor list arrives).</summary>
+    private void InitWidgetSlots()
+    {
+        _syncingWidget = true;
+        try
+        {
+            ClearWidgetSlots();
+            foreach (var token in WidgetSensors.ParseTokens(AppSettings.WidgetItems).Take(WidgetSensors.MaxItems))
+                WidgetSensorSlots.Add(NewWidgetSlot(OptionForToken(token)));
+        }
+        finally { _syncingWidget = false; }
+        NotifyWidgetSelectionChanged();
+    }
+
+    private void ClearWidgetSlots()
+    {
+        foreach (var slot in WidgetSensorSlots) slot.SelectionChanged -= OnWidgetSlotSelectionChanged;
+        WidgetSensorSlots.Clear();
+    }
+
+    /// <summary>Refreshes sensors and rebuilds the widget sensor slot list (async, never throws).</summary>
     private async Task LoadWidgetSensorsAsync()
     {
         if (_widgetSensorsLoading) return;
@@ -274,11 +343,16 @@ public partial class SettingsViewModel : ObservableObject
         finally { _widgetSensorsLoading = false; }
     }
 
+    /// <summary>
+    /// Rebuilds the sensor catalog and slots from the fresh sensor list: migrates old metric keys,
+    /// keeps current/empty slots where possible and refreshes the selectable sensors.
+    /// </summary>
     private void ApplyWidgetSensors(IReadOnlyList<SensorItem> items)
     {
         string stored = AppSettings.NormalizeWidgetItems(AppSettings.WidgetItems);
         string resolved = WidgetSensors.ResolveItems(stored, items);
-        if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, stored, StringComparison.Ordinal))
+        bool migrated = !string.IsNullOrEmpty(resolved) && !string.Equals(resolved, stored, StringComparison.Ordinal);
+        if (migrated)
         {
             // Migrate old fixed metrics (cputemp/cpuload/...) or empty selection to real sensor ids.
             AppSettings.WidgetItems = resolved;
@@ -290,60 +364,143 @@ public partial class SettingsViewModel : ObservableObject
             catch { }
         }
 
-        var selected = new HashSet<string>(WidgetSensors.ParseTokens(AppSettings.WidgetItems), StringComparer.OrdinalIgnoreCase);
         var catalog = WidgetSensors.BuildCatalog(items);
+        var tokens = WidgetSensors.ParseTokens(AppSettings.WidgetItems);
+
         _syncingWidget = true;
         try
         {
-            foreach (var old in WidgetSensorOptions) old.Changed -= OnWidgetSensorOptionChanged;
-            WidgetSensorOptions.Clear();
+            AllWidgetSensors.Clear();
             foreach (var entry in catalog)
+                AllWidgetSensors.Add(new WidgetSensorOption(entry.Id, entry.Label, entry.ShortLabel));
+            foreach (var token in tokens)
             {
-                var opt = new WidgetSensorOption(entry.Id, entry.Label) { IsSelected = selected.Contains(entry.Id) };
-                opt.Changed += OnWidgetSensorOptionChanged;
-                WidgetSensorOptions.Add(opt);
+                if (AllWidgetSensors.Any(o => string.Equals(o.Id, token, StringComparison.OrdinalIgnoreCase))) continue;
+                AllWidgetSensors.Add(new WidgetSensorOption(token, WidgetSensors.FullLabel(null, token),
+                    WidgetSensors.ShortLabel(null, token)));
+            }
+
+            var currentIds = WidgetSensorSlots
+                .Where(s => s.SelectedSensor is not null)
+                .Select(s => s.SelectedSensor!.Id)
+                .ToList();
+            if (WidgetSensorSlots.Count == 0 || migrated || !currentIds.SequenceEqual(tokens, StringComparer.OrdinalIgnoreCase))
+            {
+                ClearWidgetSlots();
+                foreach (var token in tokens.Take(WidgetSensors.MaxItems))
+                    WidgetSensorSlots.Add(NewWidgetSlot(OptionForToken(token)));
+            }
+            else
+            {
+                // Keep current slots (including empty ones); point selections to the refreshed option instances.
+                foreach (var slot in WidgetSensorSlots)
+                {
+                    var selected = slot.SelectedSensor;
+                    if (selected is null) continue;
+                    var option = OptionForToken(selected.Id);
+                    if (!ReferenceEquals(slot.SelectedSensor, option)) slot.SelectedSensor = option;
+                }
             }
         }
         finally { _syncingWidget = false; }
-        OnPropertyChanged(nameof(WidgetSelectedCountText));
+        NotifyWidgetSelectionChanged();
     }
 
-    private void OnWidgetSensorOptionChanged(WidgetSensorOption? option)
+    private WidgetSensorOption OptionForToken(string token)
     {
-        if (_syncingWidget || option is null) return;
+        var existing = AllWidgetSensors.FirstOrDefault(o => string.Equals(o.Id, token, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) return existing;
+        string label = WidgetSensors.IsLegacyToken(token)
+            ? WidgetSensors.ShortLabel(null, token)
+            : WidgetSensors.FullLabel(null, token);
+        if (string.IsNullOrWhiteSpace(label)) label = token;
+        return new WidgetSensorOption(token, label, WidgetSensors.ShortLabel(null, token));
+    }
+
+    private WidgetSensorSlot NewWidgetSlot(WidgetSensorOption? option)
+    {
+        var slot = new WidgetSensorSlot { SelectedSensor = option };
+        slot.SelectionChanged += OnWidgetSlotSelectionChanged;
+        return slot;
+    }
+
+    private void OnWidgetSlotSelectionChanged(WidgetSensorSlot slot)
+    {
+        if (_syncingWidget) return;
         try
         {
-            var selected = WidgetSensorOptions.Where(o => o.IsSelected).ToList();
-            if (option.IsSelected && selected.Count > WidgetSensors.MaxItems)
-            {
-                _syncingWidget = true;
-                try { option.IsSelected = false; } finally { _syncingWidget = false; }
-                OnPropertyChanged(nameof(WidgetSelectedCountText));
-                if (_initialized) Status = string.Format(CultureInfo.CurrentCulture, WidgetLimitText, WidgetSensors.MaxItems);
-                return;
-            }
-            if (!option.IsSelected && selected.Count == 0)
-            {
-                _syncingWidget = true;
-                try { option.IsSelected = true; } finally { _syncingWidget = false; }
-                OnPropertyChanged(nameof(WidgetSelectedCountText));
-                if (_initialized) Status = WidgetMinOneText;
-                return;
-            }
-
-            var selectedIds = new HashSet<string>(selected.Select(o => o.Id), StringComparer.OrdinalIgnoreCase);
-            var current = WidgetSensors.ParseTokens(AppSettings.WidgetItems)
-                .Where(id => selectedIds.Contains(id))
-                .ToList();
-            if (option.IsSelected && !current.Any(id => string.Equals(id, option.Id, StringComparison.OrdinalIgnoreCase)))
-                current.Add(option.Id);
-            if (!option.IsSelected)
-                current.RemoveAll(id => string.Equals(id, option.Id, StringComparison.OrdinalIgnoreCase));
-            AppSettings.WidgetItems = string.Join(",", current.Take(WidgetSensors.MaxItems));
-            PersistWidgetSettings();
-            OnPropertyChanged(nameof(WidgetSelectedCountText));
+            WidgetStatus = string.Empty;
+            PersistSelectedWidgetSensors();
         }
         catch { }
+    }
+
+    private void NotifyWidgetSelectionChanged()
+    {
+        OnPropertyChanged(nameof(WidgetSelectedCountText));
+        OnPropertyChanged(nameof(CanAddWidgetSensor));
+        AddWidgetSensorCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanAddWidgetSensorExecute() => WidgetSensorSlots.Count < WidgetSensors.MaxItems;
+
+    [RelayCommand(CanExecute = nameof(CanAddWidgetSensorExecute))]
+    private void AddWidgetSensor()
+    {
+        try
+        {
+            if (WidgetSensorSlots.Count >= WidgetSensors.MaxItems)
+            {
+                WidgetStatus = WidgetLimitTooltip;
+                return;
+            }
+            WidgetStatus = string.Empty;
+            _syncingWidget = true;
+            try { WidgetSensorSlots.Add(NewWidgetSlot(null)); }
+            finally { _syncingWidget = false; }
+            NotifyWidgetSelectionChanged();
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    private void RemoveWidgetSensor(WidgetSensorSlot? slot)
+    {
+        if (slot is null) return;
+        try
+        {
+            if (WidgetSensorSlots.Count <= 1)
+            {
+                WidgetStatus = WidgetMinOneText;
+                return;
+            }
+            int index = WidgetSensorSlots.IndexOf(slot);
+            if (index < 0) return;
+            bool hadSelection = slot.SelectedSensor is not null;
+            _syncingWidget = true;
+            try
+            {
+                slot.SelectionChanged -= OnWidgetSlotSelectionChanged;
+                WidgetSensorSlots.RemoveAt(index);
+            }
+            finally { _syncingWidget = false; }
+
+            WidgetStatus = string.Empty;
+            if (hadSelection) PersistSelectedWidgetSensors();
+            else NotifyWidgetSelectionChanged();
+        }
+        catch { }
+    }
+
+    private void PersistSelectedWidgetSensors()
+    {
+        AppSettings.WidgetItems = string.Join(",",
+            WidgetSensorSlots
+                .Where(s => s.SelectedSensor is not null)
+                .Select(s => s.SelectedSensor!.Id)
+                .Take(WidgetSensors.MaxItems));
+        PersistWidgetSettings();
+        NotifyWidgetSelectionChanged();
     }
 
     private void PersistWidgetSettings()
@@ -396,12 +553,17 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(WidgetTitle));
         OnPropertyChanged(nameof(WidgetMetricsLabel));
         OnPropertyChanged(nameof(WidgetSensorsLabel));
+        OnPropertyChanged(nameof(WidgetAddSensorLabel));
+        OnPropertyChanged(nameof(WidgetAddSensorButtonText));
+        OnPropertyChanged(nameof(WidgetChipRemoveText));
+        OnPropertyChanged(nameof(WidgetRemoveSensorTooltip));
         OnPropertyChanged(nameof(WidgetSizeLabel));
         OnPropertyChanged(nameof(WidgetOpacityLabel));
         OnPropertyChanged(nameof(WidgetColorLabel));
         OnPropertyChanged(nameof(WidgetSelectedCountText));
         OnPropertyChanged(nameof(WidgetToggleText));
         OnPropertyChanged(nameof(WidgetHint));
+        OnPropertyChanged(nameof(WidgetLimitTooltip));
     }
 
     partial void OnAutoStartChanged(bool value)
@@ -413,6 +575,7 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnWebDashEnabledChanged(bool value)
     {
         WebDashboardHost.Apply(value);
+        OnPropertyChanged(nameof(WebDashFirewallHint));
         if (_initialized) Status = Loc.Instance["settings_saved"];
     }
 
@@ -477,7 +640,39 @@ public partial class SettingsViewModel : ObservableObject
 
     private void RefreshWebDash()
     {
-        WebDashUrl = WebDashboardHost.BuildUrl(WebDashboardHost.LocalIp, WebDashboardHost.Port, WebDashToken);
+        // All usable LAN addresses (virtual adapters such as Kerio/Parsec/Hyper-V are filtered out).
+        IReadOnlyList<string> ips;
+        try { ips = WebDashboardHost.LocalIps; } catch { ips = Array.Empty<string>(); }
+
+        if (!WebDashAddresses.SequenceEqual(ips))
+        {
+            WebDashAddresses.Clear();
+            foreach (var ip in ips) WebDashAddresses.Add(ip);
+        }
+        WebDashHasMultipleAddresses = WebDashAddresses.Count > 1;
+
+        // Keep the current selection while it is still valid; otherwise take the best address.
+        if (string.IsNullOrWhiteSpace(SelectedWebDashAddress) || !WebDashAddresses.Contains(SelectedWebDashAddress))
+        {
+            var best = WebDashAddresses.FirstOrDefault() ?? string.Empty;
+            if (!string.Equals(SelectedWebDashAddress, best, StringComparison.Ordinal))
+                SelectedWebDashAddress = best;
+        }
+
+        UpdateWebDashUrl();
+        OnPropertyChanged(nameof(WebDashFirewallHint));
+    }
+
+    partial void OnSelectedWebDashAddressChanged(string value)
+    {
+        if (!_initialized) return;
+        UpdateWebDashUrl();
+    }
+
+    private void UpdateWebDashUrl()
+    {
+        var ip = string.IsNullOrWhiteSpace(SelectedWebDashAddress) ? WebDashboardHost.LocalIp : SelectedWebDashAddress;
+        WebDashUrl = WebDashboardHost.BuildUrl(ip, WebDashboardHost.Port, WebDashToken);
         WebDashQrImage = BuildQr(WebDashUrl);
     }
 
@@ -567,6 +762,9 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(WebDashTokenHint));
         OnPropertyChanged(nameof(WebDashNewKeyText));
         OnPropertyChanged(nameof(WebDashInternetHint));
+        OnPropertyChanged(nameof(WebDashAddressLabel));
+        OnPropertyChanged(nameof(WebDashTroubleshootHint));
+        OnPropertyChanged(nameof(WebDashFirewallHint));
         OnPropertyChanged(nameof(BackupTitle));
         OnPropertyChanged(nameof(BackupHint));
         OnPropertyChanged(nameof(BackupExportText));
@@ -744,6 +942,7 @@ public partial class SettingsViewModel : ObservableObject
             finally { _syncingWebDashToken = false; }
             RefreshWebDash();
             InitWidgetSettings();
+            InitWidgetSlots();
             _ = LoadWidgetSensorsAsync();
 
             RaiseLocalizedTexts();
@@ -765,6 +964,9 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(WebDashTokenHint));
         OnPropertyChanged(nameof(WebDashNewKeyText));
         OnPropertyChanged(nameof(WebDashInternetHint));
+        OnPropertyChanged(nameof(WebDashAddressLabel));
+        OnPropertyChanged(nameof(WebDashTroubleshootHint));
+        OnPropertyChanged(nameof(WebDashFirewallHint));
         OnPropertyChanged(nameof(BackupTitle));
         OnPropertyChanged(nameof(BackupHint));
         OnPropertyChanged(nameof(BackupExportText));

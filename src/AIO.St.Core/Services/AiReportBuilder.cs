@@ -17,13 +17,46 @@ namespace AIO.St.Core.Services;
 /// </summary>
 public sealed class AiReportBuilder : IAiReportBuilder
 {
-    private const string AppVersion = "0.2.0";
+    private static readonly string AppVersion = ResolveAppVersion();
     private const int MaxEventRows = 15;
     private const int MaxMessageChars = 200;
     private const int MaxSeriesPoints = 40;
     private const int EventsDays = 7;
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>
+    /// Product version from the running entry assembly (AIO-ST.exe is 1.0.0). Under a test
+    /// host the entry assembly is not AIO-ST, so try the app assembly and fall back to 1.0.0.
+    /// </summary>
+    private static string ResolveAppVersion()
+    {
+        try
+        {
+            var entry = Assembly.GetEntryAssembly();
+            string entryName = entry?.GetName().Name ?? "";
+            if (entry != null
+                && (entryName.Equals("AIO.St.App", StringComparison.OrdinalIgnoreCase)
+                    || entryName.StartsWith("AIO-ST", StringComparison.OrdinalIgnoreCase)
+                    || entryName.StartsWith("AIO.St", StringComparison.OrdinalIgnoreCase)))
+            {
+                var v = entry.GetName().Version;
+                if (v != null) return v.ToString(3);
+            }
+
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var name = asm.GetName().Name ?? "";
+                if (name.Equals("AIO.St.App", StringComparison.OrdinalIgnoreCase))
+                {
+                    var v = asm.GetName().Version;
+                    if (v != null) return v.ToString(3);
+                }
+            }
+        }
+        catch { }
+        return "1.0.0";
+    }
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -211,6 +244,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
                     sensors.Add(new
                     {
                         Hardware = s.Hardware ?? "",
+                        Kind = s.Kind.ToString(),
                         Name = s.Name ?? "",
                         Value = s.Value,
                         Unit = s.Unit ?? "",
@@ -272,6 +306,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
                         StatusCode = battery.StatusCode,
                         DesignCapacity = battery.DesignCapacity,
                         FullChargeCapacity = battery.FullChargeCapacity,
+                        CycleCount = battery.CycleCount,
                         Voltage = battery.Voltage,
                     },
                     Disks = hw.Disks ?? "",
@@ -439,6 +474,7 @@ public sealed class AiReportBuilder : IAiReportBuilder
         MdRow(sb, "Статус", b.Status);
         MdRow(sb, "Проектная ёмкость", FormatCapacityMd(b.DesignCapacity));
         MdRow(sb, "Полная ёмкость", FormatCapacityMd(b.FullChargeCapacity));
+        if (b.CycleCount > 0) MdRow(sb, "Циклы заряда", b.CycleCount.ToString(Inv));
         MdRow(sb, "Напряжение", b.Voltage.HasValue ? FormatNumber(b.Voltage.Value) + " В" : "");
         sb.Append('\n');
     }

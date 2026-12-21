@@ -32,8 +32,7 @@ public sealed class SmartRow
     /// износ 0 и часы работы не отданы (0 или -1). Если температура есть —
     /// данные считаются доступными.
     /// </summary>
-    public static bool CountersUnavailable(SmartInfo s) =>
-        s.TemperatureC == 0 && s.Wear == 0 && s.PowerOnHours <= 0;
+    public static bool CountersUnavailable(SmartInfo s) => s.CountersUnavailable;
 
     public static SmartRow From(SmartInfo s)
     {
@@ -137,6 +136,10 @@ public partial class DashboardViewModel : ObservableObject
 
     private List<SmartInfo> _rawSmart = new();
     private List<VerdictItem> _rawVerdict = new();
+    private HardwareInfo? _rawHw;
+    private EventSummary? _rawEvents;
+    private IReadOnlyList<SensorItem> _rawSensors = Array.Empty<SensorItem>();
+    private bool _hasLoaded;
     private string? _statusKey;
 
     public DashboardViewModel(IHardwareCollector hardware, ISmartService smart, IEventLogService events, ISensorService sensors)
@@ -211,6 +214,7 @@ public partial class DashboardViewModel : ObservableObject
 
             if (hw is not null) ApplyHardware(hw);
             else SetStatusKey("dash_load_failed");
+            _rawHw = hw;
 
             var smart = await Task.Run(() =>
             {
@@ -258,6 +262,8 @@ public partial class DashboardViewModel : ObservableObject
 
             var stress = AppState.SnapshotStress();
             var benchmarks = AppState.SnapshotBenchmarks();
+            _rawEvents = ev;
+            _rawSensors = sensors;
 
             List<VerdictItem> verdict;
             try
@@ -280,7 +286,11 @@ public partial class DashboardViewModel : ObservableObject
             ApplyVerdict();
             ApplyHealth(sensors, smart);
 
-            if (hw is not null) SetStatusKey("common_ready");
+            if (hw is not null)
+            {
+                _hasLoaded = true;
+                SetStatusKey("common_ready");
+            }
         }
         catch (Exception ex)
         {
@@ -290,6 +300,67 @@ public partial class DashboardViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Lightweight refresh used when the Dashboard tab is revisited: re-evaluates the
+    /// verdict/health from the already collected hardware, SMART and event data plus
+    /// fresh stress/benchmark snapshots and the current sensor values. Avoids a full
+    /// multi-second WMI reload (and the "Загрузка..." flicker) on every navigation.
+    /// Falls back to a full refresh when nothing has been loaded yet or a load failed.
+    /// </summary>
+    public async Task RefreshOnVisitAsync()
+    {
+        if (!_hasLoaded)
+        {
+            await RefreshAsync();
+            return;
+        }
+        if (IsBusy) return;
+
+        try
+        {
+            var sensors = await Task.Run(() =>
+            {
+                try
+                {
+                    _sensors.Update();
+                    return _sensors.GetAll() ?? _rawSensors;
+                }
+                catch { return _rawSensors; }
+            });
+            _rawSensors = sensors;
+
+            var stress = AppState.SnapshotStress();
+            var benchmarks = AppState.SnapshotBenchmarks();
+
+            List<VerdictItem> verdict;
+            try
+            {
+                verdict = await Task.Run(() => _verdict.Evaluate(
+                    _rawHw ?? new HardwareInfo(),
+                    _rawSmart,
+                    _rawEvents ?? new EventSummary(),
+                    stress,
+                    benchmarks,
+                    sensors));
+            }
+            catch
+            {
+                verdict = new List<VerdictItem>();
+            }
+
+            _rawVerdict = verdict;
+            VerdictStatus = VerdictService.Aggregate(verdict);
+            ApplyVerdict();
+            ApplyHealth(sensors, _rawSmart);
+            if (_statusKey != "common_ready") SetStatusKey("common_ready");
+        }
+        catch (Exception ex)
+        {
+            _statusKey = null;
+            try { Status = ex.Message; } catch { }
         }
     }
 
@@ -549,6 +620,9 @@ public partial class DashboardViewModel : ObservableObject
     {
         List<HealthHistoryEntry> history;
         try { history = _healthHistory.Load(); } catch { history = new List<HealthHistoryEntry>(); }
+
+        // Хронологический порядок: на графике время идёт слева направо.
+        history = history.OrderBy(e => e.Timestamp).ToList();
 
         // SimpleChart рисует линию от двух точек — при 0/1 записи показываем заглушку.
         if (history.Count < 2)
