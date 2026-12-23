@@ -21,6 +21,7 @@
     <Compile Include="..\..\src\AIO.St.App\Services\AppState.cs" Link="AppState.cs" />
     <Compile Include="..\..\src\AIO.St.App\Services\WidgetSensors.cs" Link="WidgetSensors.cs" />
     <Compile Include="..\..\src\AIO.St.App\Views\OsdGraphModel.cs" Link="OsdGraphModel.cs" />
+    <Compile Include="..\..\src\AIO.St.App\ViewModels\StressViewOptions.cs" Link="StressViewOptions.cs" />
     <Compile Include="..\..\src\AIO.St.App\Controls\ChartAxis.cs" Link="ChartAxis.cs" />
   </ItemGroup>
 </Project>

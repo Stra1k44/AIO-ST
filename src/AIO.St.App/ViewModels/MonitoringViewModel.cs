@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AIO.St.App.Controls;
@@ -25,6 +27,7 @@ public partial class SensorRow : ObservableObject
     [ObservableProperty] private double _value;
     [ObservableProperty] private double _min;
     [ObservableProperty] private double _max;
+    [ObservableProperty] private double _average;
 
     /// <summary>Checked in the sensor table -> this sensor has its chart on the right.</summary>
     [ObservableProperty] private bool _inChart;
@@ -41,6 +44,7 @@ public partial class SensorRow : ObservableObject
         _value = item.Value;
         _min = item.Min;
         _max = item.Max;
+        _average = item.Value;
     }
 
     public void Update(SensorItem item)
@@ -48,6 +52,22 @@ public partial class SensorRow : ObservableObject
         Value = item.Value;
         Min = item.Min;
         Max = item.Max;
+    }
+
+    public void Update(SensorItem item, MonitoringStats stats)
+    {
+        Value = item.Value;
+        Min = stats.Min;
+        Max = stats.Max;
+        Average = stats.Average;
+    }
+
+    /// <summary>Zeroes the displayed stats after a manual reset (the next tick starts fresh).</summary>
+    public void ResetStats()
+    {
+        Min = 0;
+        Max = 0;
+        Average = 0;
     }
 }
 
@@ -122,6 +142,14 @@ public partial class MonitoringViewModel : ObservableObject
     private bool _syncing;
     private int _intervalMs;
 
+    // ---- cumulative stats (Min/Max/Average since start or last reset) ----
+    private readonly Dictionary<string, MonitoringStats> _stats = new();
+    private DateTime? _resetAt;
+
+    // ---- auto CSV writer ----
+    private string? _autoCsvPath;
+    private DateTime _lastAutoCsv = DateTime.MinValue;
+
     private const int MaxChartPoints = 300;
     private const int DefaultSlots = 4;
     public const int MaxSlots = 12;
@@ -129,9 +157,20 @@ public partial class MonitoringViewModel : ObservableObject
     public ObservableCollection<SensorRow> Sensors { get; } = new();
     public ObservableCollection<ChartSlot> Slots { get; } = new();
 
+    /// <summary>Filtered view bound to the table; hidden rows still update and keep their checkboxes.</summary>
+    public ICollectionView SensorsView { get; }
+
+    /// <summary>Intervals offered by the auto-CSV selector, seconds.</summary>
+    public IReadOnlyList<int> AutoCsvIntervals { get; } = new[] { 1, 5, 10, 30, 60 };
+
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private string _countText = string.Empty;
     [ObservableProperty] private bool _hasSensors;
+    [ObservableProperty] private string _filterText = string.Empty;
+    [ObservableProperty] private string _resetInfo = string.Empty;
+    [ObservableProperty] private bool _autoCsvEnabled;
+    [ObservableProperty] private int _autoCsvInterval = 5;
+    [ObservableProperty] private string _autoCsvStatus = string.Empty;
 
     /// <summary>How many chart columns the right panel fits (1/2/3) — updated by the view on resize.</summary>
     [ObservableProperty] private int _chartColumns = 1;
@@ -146,6 +185,10 @@ public partial class MonitoringViewModel : ObservableObject
         for (int i = 0; i < DefaultSlots; i++)
             Slots.Add(NewSlot());
 
+        SensorsView = CollectionViewSource.GetDefaultView(Sensors);
+        SensorsView.Filter = o => o is SensorRow row && MonitorFilter.Matches(row.Hardware, row.Name, FilterText);
+        UpdateResetInfo();
+
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(_intervalMs)
@@ -156,9 +199,22 @@ public partial class MonitoringViewModel : ObservableObject
         Loc.Instance.PropertyChanged += (_, _) =>
         {
             UpdateCountText();
+            UpdateResetInfo();
             OnPropertyChanged(nameof(SlotEmptyText));
             if (!HasSensors) Status = Loc.Instance["mon_no_sensors"];
         };
+    }
+
+    partial void OnFilterTextChanged(string value)
+    {
+        try { SensorsView?.Refresh(); } catch { }
+        UpdateCountText();
+    }
+
+    partial void OnAutoCsvEnabledChanged(bool value)
+    {
+        if (value) StartAutoCsv();
+        else StopAutoCsv();
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -203,6 +259,7 @@ public partial class MonitoringViewModel : ObservableObject
             {
                 ApplyRows(all);
                 AppendHistory();
+                AutoCsvTick();
             }
 
             // Append the current value of each slot's sensor to its own series.
@@ -274,11 +331,16 @@ public partial class MonitoringViewModel : ObservableObject
             seen.Add(key);
             if (_map.TryGetValue(key, out var row))
             {
-                row.Update(item);
+                var st = StatsFor(key);
+                st.Add(item.Value);
+                row.Update(item, st);
             }
             else
             {
                 row = new SensorRow(key, item);
+                var st = StatsFor(key);
+                st.Add(item.Value);
+                row.Update(item, st);
                 row.PropertyChanged += OnSensorRowChanged;
                 _map[key] = row;
                 Sensors.Add(row);
@@ -292,6 +354,7 @@ public partial class MonitoringViewModel : ObservableObject
                 if (!seen.Contains(Sensors[i].Key))
                 {
                     _map.Remove(Sensors[i].Key);
+                    _stats.Remove(Sensors[i].Key);
                     Sensors.RemoveAt(i);
                 }
             }
@@ -301,7 +364,10 @@ public partial class MonitoringViewModel : ObservableObject
         if (_map.Count != seen.Count)
         {
             foreach (var key in _map.Keys.Where(k => !seen.Contains(k)).ToList())
+            {
                 _map.Remove(key);
+                _stats.Remove(key);
+            }
         }
 
         HasSensors = Sensors.Count > 0;
@@ -488,7 +554,107 @@ public partial class MonitoringViewModel : ObservableObject
 
     private void UpdateCountText()
     {
-        CountText = string.Format(Loc.Instance["mon_count"], Sensors.Count);
+        int total = Sensors.Count;
+        bool filtered = !string.IsNullOrWhiteSpace(FilterText);
+        int shown = filtered
+            ? Sensors.Count(r => MonitorFilter.Matches(r.Hardware, r.Name, FilterText))
+            : total;
+        CountText = MonitorFilter.CountText(total, shown, filtered,
+            Loc.Instance["mon_count"], Loc.Instance["mon_count_filtered"]);
+    }
+
+    private MonitoringStats StatsFor(string key)
+    {
+        if (!_stats.TryGetValue(key, out var stats))
+        {
+            stats = new MonitoringStats();
+            _stats[key] = stats;
+        }
+        return stats;
+    }
+
+    private void UpdateResetInfo()
+    {
+        ResetInfo = _resetAt is null
+            ? Loc.Instance["mon_since_start"]
+            : string.Format(Loc.Instance["mon_reset_at"], _resetAt.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Zeroes Min/Max/Average for every sensor and restarts accumulation.</summary>
+    [RelayCommand]
+    private void ResetStats()
+    {
+        _stats.Clear();
+        _resetAt = DateTime.Now;
+        foreach (var row in Sensors) row.ResetStats();
+        UpdateResetInfo();
+        Status = ResetInfo;
+    }
+
+    // ---- auto CSV: <ReportsDir or log>\\monitor-auto-YYYYMMDD-HHMMSS.csv, appended each tick ----
+
+    private static string AutoCsvDir()
+    {
+        var custom = AppSettings.ReportDir;
+        if (!string.IsNullOrWhiteSpace(custom)) return custom.Trim();
+        return AppPaths.LogDir;
+    }
+
+    private void StartAutoCsv()
+    {
+        try
+        {
+            var dir = AutoCsvDir();
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"monitor-auto-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+            File.WriteAllText(path, MonitorCsv.AutoHeader + "\r\n", new UTF8Encoding(true));
+            _autoCsvPath = path;
+            _lastAutoCsv = DateTime.MinValue;
+            AutoCsvStatus = string.Format(Loc.Instance["mon_autocsv_on"], path);
+            Status = AutoCsvStatus;
+        }
+        catch (Exception ex)
+        {
+            _autoCsvPath = null;
+            AutoCsvStatus = string.Format(Loc.Instance["mon_autocsv_error"], ex.Message);
+            Status = AutoCsvStatus;
+            AutoCsvEnabled = false;
+        }
+    }
+
+    private void StopAutoCsv()
+    {
+        if (_autoCsvPath is not null)
+        {
+            AutoCsvStatus = Loc.Instance["mon_autocsv_off"];
+            Status = AutoCsvStatus;
+        }
+        _autoCsvPath = null;
+    }
+
+    private void AutoCsvTick()
+    {
+        if (!AutoCsvEnabled || _autoCsvPath is null) return;
+        var now = DateTime.Now;
+        int interval = Math.Max(1, AutoCsvInterval);
+        if (_lastAutoCsv != DateTime.MinValue && (now - _lastAutoCsv).TotalSeconds < interval) return;
+        _lastAutoCsv = now;
+        try
+        {
+            var sb = new StringBuilder();
+            foreach (var r in Sensors)
+                sb.AppendLine(MonitorCsv.Line(now, r.Hardware, r.Name, r.Value, r.Unit, r.Min, r.Max, r.Average));
+            if (sb.Length == 0) return;
+            using var writer = new StreamWriter(_autoCsvPath, append: true, new UTF8Encoding(false)) { AutoFlush = true };
+            writer.Write(sb.ToString());
+            writer.Flush();
+        }
+        catch (Exception ex)
+        {
+            AutoCsvStatus = string.Format(Loc.Instance["mon_autocsv_error"], ex.Message);
+            Status = AutoCsvStatus;
+            AutoCsvEnabled = false;
+        }
     }
 
     private static string MakeKey(SensorItem item)

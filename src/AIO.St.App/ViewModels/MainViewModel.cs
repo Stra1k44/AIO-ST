@@ -79,7 +79,7 @@ public partial class MainViewModel : ObservableObject
                 "Benchmark" => new BenchmarkViewModel(),
                 "Monitoring" => new MonitoringViewModel(_sensors),
                 "Report" => new ReportViewModel(_hardware, _smart, _events, _report, _sensors),
-                "Widget" => new SettingsViewModel(_localizer),
+                "Widget" => new WidgetSettingsViewModel(_localizer),
                 "Settings" => new SettingsViewModel(_localizer),
                 _ => _views["Dashboard"]
             };

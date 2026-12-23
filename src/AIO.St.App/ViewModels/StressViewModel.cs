@@ -256,6 +256,13 @@ public partial class StressViewModel : ObservableObject
 
     public bool IsThrottling => ThrottlingCount > 0;
 
+    /// <summary>Max CPU temperature + Data set are relevant for the CPU family.</summary>
+    public bool ShowCpuOptions => StressViewOptions.ShowCpuOptions(SelectedKind?.Kind ?? StressKind.Cpu);
+    /// <summary>Max GPU temperature is relevant for the GPU family.</summary>
+    public bool ShowGpuOptions => StressViewOptions.ShowGpuOptions(SelectedKind?.Kind ?? StressKind.Cpu);
+    /// <summary>Thread / cycle expander is relevant for the CPU family only.</summary>
+    public bool ShowThreadOptions => StressViewOptions.ShowThreadOptions(SelectedKind?.Kind ?? StressKind.Cpu);
+
     partial void OnThrottlingCountChanged(int value) => RefreshThrottlingBadge();
 
     private void RefreshThrottlingBadge()
@@ -504,6 +511,9 @@ public partial class StressViewModel : ObservableObject
 
     partial void OnSelectedKindChanged(KindOption? value)
     {
+        OnPropertyChanged(nameof(ShowCpuOptions));
+        OnPropertyChanged(nameof(ShowGpuOptions));
+        OnPropertyChanged(nameof(ShowThreadOptions));
         if (SeriesOptions.Count == 0 || value is null) return;
         var def = DefaultSeriesFor(value.Kind);
         foreach (var o in SeriesOptions)

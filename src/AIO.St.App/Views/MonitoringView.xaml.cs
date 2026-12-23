@@ -10,7 +10,7 @@ public partial class MonitoringView : UserControl
 {
     private static readonly string[] HeaderKeys =
     {
-        "mon_col_chart", "mon_col_hardware", "mon_col_name", "mon_col_value", "mon_col_unit", "mon_col_min", "mon_col_max"
+        "mon_col_chart", "mon_col_hardware", "mon_col_name", "mon_col_value", "mon_col_avg", "mon_col_unit", "mon_col_min", "mon_col_max"
     };
 
     public MonitoringView()

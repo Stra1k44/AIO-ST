@@ -131,11 +131,13 @@
                                 <TextBox Width="70" Text="{Binding CustomSecondsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
+                        <StackPanel Margin="0,0,16,10"
+                                    Visibility="{Binding ShowCpuOptions, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding [stress_max_temp], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource FieldLabel}" />
                             <TextBox Width="110" Text="{Binding MaxTempText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
+                        <StackPanel Margin="0,0,16,10"
+                                    Visibility="{Binding ShowGpuOptions, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding [stress_max_gpu_temp], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource FieldLabel}" />
                             <TextBox Width="110" Text="{Binding MaxGpuTempText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
@@ -159,7 +161,8 @@
                                       SelectedItem="{Binding SelectedLoadType, Mode=TwoWay}"
                                       ToolTip="{Binding [stress_load_hint], Source={x:Static loc:Loc.Instance}}" />
                         </StackPanel>
-                        <StackPanel Margin="0,0,16,10">
+                        <StackPanel Margin="0,0,16,10"
+                                    Visibility="{Binding ShowCpuOptions, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding [stress_dataset_label], Source={x:Static loc:Loc.Instance}}" Style="{StaticResource FieldLabel}" />
                             <ComboBox Width="220" ItemsSource="{Binding DataSets}" DisplayMemberPath="Title"
                                       SelectedItem="{Binding SelectedDataSet, Mode=TwoWay}"
@@ -168,7 +171,8 @@
                     </WrapPanel>
 
                     <!-- Advanced (collapsed by default) -->
-                    <Expander Style="{StaticResource SectionExpander}" IsExpanded="False">
+                    <Expander Style="{StaticResource SectionExpander}" IsExpanded="False"
+                              Visibility="{Binding ShowThreadOptions, Converter={StaticResource BoolToVis}}">
                         <Expander.Header>
                             <TextBlock Text="{Binding [stress_sec_extra], Source={x:Static loc:Loc.Instance}}" FontFamily="Segoe UI" FontSize="11"
                                        FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />

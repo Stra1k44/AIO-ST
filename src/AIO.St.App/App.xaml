@@ -26,6 +26,9 @@
             <DataTemplate DataType="{x:Type vm:ReportViewModel}">
                 <views:ReportView />
             </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:WidgetSettingsViewModel}">
+                <views:WidgetSettingsView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
                 <views:SettingsView />
             </DataTemplate>
